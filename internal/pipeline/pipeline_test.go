@@ -98,3 +98,42 @@ func TestPortsWarning(t *testing.T) {
 		t.Errorf("expected warning to name the backend, got: %q", msg)
 	}
 }
+
+// TestBuild_ValidatesConfigFirst is CFG-4's regression test: config.Validate
+// existed but nothing called it, so every rule in it was dead. Build must
+// reject an invalid config before selecting a backend.
+func TestBuild_ValidatesConfigFirst(t *testing.T) {
+	outside := t.TempDir()
+	writeFile(t, outside, "ca.pem", "x")
+
+	cases := map[string]string{
+		"missing build.pack":      "project:\n  name: app\n  version: 1.0.0\n",
+		"tls.insecure: true":      "project:\n  name: app\n  version: 1.0.0\nbuild:\n  pack: golang\ntls:\n  insecure: true\n",
+		"CA path outside project": "project:\n  name: app\n  version: 1.0.0\nbuild:\n  pack: golang\ntls:\n  ca_cert_paths: [" + filepath.Join(outside, "ca.pem") + "]\n",
+	}
+	for name, yaml := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, "nimpack.yaml", yaml)
+			_, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "no-such-backend"})
+			if err == nil || !strings.HasPrefix(err.Error(), "config: ") {
+				t.Fatalf("want a config error before backend selection, got %v", err)
+			}
+		})
+	}
+}
+
+// TestBuild_CLICACertIsNotContained checks the other side of CFG-1: the
+// operator's --ca-cert path may be outside the project, so validation passes
+// and the build moves on to backend selection.
+func TestBuild_CLICACertIsNotContained(t *testing.T) {
+	outside := t.TempDir()
+	writeFile(t, outside, "ca.pem", "x")
+	dir := t.TempDir()
+	writeFile(t, dir, "nimpack.yaml", "project:\n  name: app\n  version: 1.0.0\nbuild:\n  pack: golang\n")
+
+	_, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "no-such-backend", CACertPath: filepath.Join(outside, "ca.pem")})
+	if err == nil || strings.HasPrefix(err.Error(), "config: ") {
+		t.Fatalf("want to get past validation to backend selection, got %v", err)
+	}
+}

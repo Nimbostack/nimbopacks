@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
       - name: Run tests
         run: go test -race ./...
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
       - name: Build binary
         run: go build ./...
@@ -123,7 +123,8 @@ jobs:
   # BLOCKING. The Go toolchain bump to 1.26.11 (go1.25.8 through go1.26.10
   # carry the stdlib fixes) took the reachable count from 26 to 0, so there is
   # no report-only period to serve here -- it starts green with no findings to
-  # grandfather in.
+  # grandfather in. 1.26.12 was the next bump: it fixes GO-2026-7049, -7051
+  # and -7052 in net/http, reachable through toolchain.downloadRelease.
   vuln:
     name: Vulnerabilities (govulncheck)
     runs-on: ubuntu-latest
@@ -131,7 +132,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: true
       # Pinned, not @latest: govulncheck v1.9+ requires Go 1.26 to build, and
       # @latest would let the scanner drift independently of what we review.

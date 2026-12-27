@@ -9,6 +9,10 @@ linters:
     - forbidigo
     - gocritic
     - godoclint
+    # Static security analysis (threat-model CI-6). Suppressions use
+    # `// #nosec Gxxx -- reason`, the same form `task gosec` reads, so the
+    # standalone run and this one agree on what is triaged.
+    - gosec
     - misspell
     - modernize
     - noctx
@@ -115,6 +119,11 @@ linters:
       - linters:
           - noctx
           - perfsprint
+        path: _test\.go
+      # Test fixtures are not shipped code. Matches standalone gosec, which
+      # skips _test.go files unless run with -tests.
+      - linters:
+          - gosec
         path: _test\.go
       - linters:
           - tagliatelle

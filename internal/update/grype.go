@@ -71,7 +71,7 @@ var execGrype = func(ctx context.Context, args []string, env []string) ([]byte, 
 	if grype == "" {
 		return nil, errors.New("grype not found; run `nimbopacks toolchain install`")
 	}
-	cmd := exec.CommandContext(ctx, grype, args...)
+	cmd := exec.CommandContext(ctx, grype, args...) // #nosec G204 -- grype is the managed or PATH grype binary; args go to execve, not a shell
 	cmd.Env = append(os.Environ(), env...)
 	return cmd.Output()
 }

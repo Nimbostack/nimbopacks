@@ -44,6 +44,12 @@ type BuildOpts struct {
 	WorkDir   string
 	Platform  string // e.g., "x86_64"
 	TLS       types.TLSConfig
+
+	// Runner is the operator's choice of build sandbox from the --runner
+	// flag, or "" for the backend's default. Its valid values belong to the
+	// backend, which must reject one it does not support. It is never read
+	// from nimpack.yaml: a repository must not choose its own sandbox.
+	Runner string
 }
 
 // BuildResult is the output of BuildPackage.

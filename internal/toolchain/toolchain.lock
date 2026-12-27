@@ -1,0 +1,32 @@
+{
+  "comment": "Pins the toolchain this release of nimbopacks installs. Embedded with go:embed and never read from the project or the working directory (threat-model TCH-1). Digests are copied from each release's upstream checksums file: chainguard-dev/melange and chainguard-dev/apko checksums.txt, anchore/grype grype_<version>_checksums.txt.",
+  "tools": {
+    "melange": {
+      "version": "v0.64.1",
+      "assets": {
+        "darwin/amd64": {"name": "melange_0.64.1_darwin_amd64.tar.gz", "sha256": "b0dfbf014a0d31db5c362d25b9668de95f1ce8560f50704390d3314033268d26"},
+        "darwin/arm64": {"name": "melange_0.64.1_darwin_arm64.tar.gz", "sha256": "93db1be5c954f17e671c72b211334ff8f462d2b215e79997cdd8e1de9ba91c44"},
+        "linux/amd64": {"name": "melange_0.64.1_linux_amd64.tar.gz", "sha256": "0581280c7a3b0137d37ebc9fd20768da76c5201f991a21717b7d4972100ab149"},
+        "linux/arm64": {"name": "melange_0.64.1_linux_arm64.tar.gz", "sha256": "bfa73f78f81e39986ebd5ab7c8344ccfdc594c99b5b2715e3de71acc4f281a1b"}
+      }
+    },
+    "apko": {
+      "version": "v1.5.0",
+      "assets": {
+        "darwin/amd64": {"name": "apko_1.5.0_darwin_amd64.tar.gz", "sha256": "99a7ee81a3b4ef7914d0c6aa27c099cf4193380305801dd190cbc9309d8ce167"},
+        "darwin/arm64": {"name": "apko_1.5.0_darwin_arm64.tar.gz", "sha256": "baf94c12fcae311f04f7d10124cb116f2a6fab412c21f468514c6bac757fc1a9"},
+        "linux/amd64": {"name": "apko_1.5.0_linux_amd64.tar.gz", "sha256": "611cd21aad41dbef2a2698087ebfbb308ba6b0f171797e5571033fb6622ba708"},
+        "linux/arm64": {"name": "apko_1.5.0_linux_arm64.tar.gz", "sha256": "5bffc0821e1f31a9df2324721f539a8751b580f2ee8f913106c7bf469e0ef283"}
+      }
+    },
+    "grype": {
+      "version": "v0.122.0",
+      "assets": {
+        "darwin/amd64": {"name": "grype_0.122.0_darwin_amd64.tar.gz", "sha256": "26a121b7264882785464a95452036bb93cb6dd4ddba380592d3169025e1b1501"},
+        "darwin/arm64": {"name": "grype_0.122.0_darwin_arm64.tar.gz", "sha256": "ca8907493c82181b0ceb6fe782ebdcb98b30dcd477319aaad7be89aa7590461b"},
+        "linux/amd64": {"name": "grype_0.122.0_linux_amd64.tar.gz", "sha256": "e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920"},
+        "linux/arm64": {"name": "grype_0.122.0_linux_arm64.tar.gz", "sha256": "7ebb44a7e69f8ca2491040e140a802117b2bf3ca8360d3856b3e0b9fe79962c4"}
+      }
+    }
+  }
+}

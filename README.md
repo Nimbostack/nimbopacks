@@ -200,9 +200,9 @@ nimbopacks update --check --grype-config path/to/policy.yaml
 | `nimbopacks templates` | List available templates |
 | `nimbopacks packs` | List registered language packs |
 | `nimbopacks status` | Show toolchain, backends, and packs |
-| `nimbopacks toolchain install` | Download melange, apko, grype |
+| `nimbopacks toolchain install` | Download melange, apko, grype at the pinned versions, verified by SHA-256 |
 | `nimbopacks toolchain status` | Show installed versions |
-| `nimbopacks toolchain upgrade` | Upgrade to latest |
+| `nimbopacks toolchain upgrade` | Move to the versions this release pins |
 | `nimbopacks toolchain remove` | Remove managed toolchain |
 | `nimbopacks version` | Print version |
 
@@ -210,8 +210,10 @@ nimbopacks update --check --grype-config path/to/policy.yaml
 
 Nimbopacks manages its own toolchain — `nimbopacks toolchain install`
 auto-downloads melange, apko, and grype (see the `toolchain` commands above).
-Builds run melange in a sandbox (bubblewrap, or Docker where bubblewrap is
-unavailable, e.g. WSL2). You can also install the tools manually:
+Builds run melange in a bubblewrap sandbox. Where bubblewrap is unavailable
+(macOS, WSL2 without it), the build fails and says how to fix it; pass
+`--runner docker` to build under the Docker daemon instead, which is a weaker
+isolation boundary. You can also install the tools manually:
 [melange](https://github.com/chainguard-dev/melange),
 [apko](https://github.com/chainguard-dev/apko),
 [grype](https://github.com/anchore/grype).

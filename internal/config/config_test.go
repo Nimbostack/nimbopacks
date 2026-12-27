@@ -463,3 +463,76 @@ func TestLoad_NoWarningsForAValidConfig(t *testing.T) {
 		t.Errorf("a config that matches the schema must not warn: %v", got)
 	}
 }
+
+func validConfig() *types.NimpackConfig {
+	cfg := &types.NimpackConfig{}
+	cfg.Project.Name = "myapp"
+	cfg.Project.Version = "1.0.0"
+	cfg.Build.Pack = "golang"
+	return cfg
+}
+
+// TestValidate_TLSInsecure pins TLS-1: insecure: true is refused because
+// nothing implements it; insecure: false, or no key at all, stays valid.
+func TestValidate_TLSInsecure(t *testing.T) {
+	cfg := validConfig()
+	cfg.TLS.Insecure = true
+	err := Validate(cfg)
+	if err == nil || !strings.Contains(err.Error(), "must not be relied upon") {
+		t.Fatalf("tls.insecure: true must be rejected, got %v", err)
+	}
+
+	dir := t.TempDir()
+	writeFile(t, dir, "nimpack.yaml", "project:\n  name: myapp\n  version: 1.0.0\nbuild:\n  pack: golang\ntls:\n  insecure: false\n")
+	loaded, err := Load(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(loaded); err != nil {
+		t.Errorf("tls.insecure: false must stay valid, got %v", err)
+	}
+}
+
+// TestLoad_RejectsOversizedConfig pins CFG-4's read cap.
+func TestLoad_RejectsOversizedConfig(t *testing.T) {
+	dir := t.TempDir()
+	body := "project:\n  name: myapp\n  version: 1.0.0\n# " + strings.Repeat("x", maxConfigBytes) + "\n"
+	writeFile(t, dir, "nimpack.yaml", body)
+	if _, err := Load(dir, ""); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("a config over %d bytes must be refused, got %v", maxConfigBytes, err)
+	}
+
+	writeFile(t, dir, "nimpack.yaml", body[:maxConfigBytes-1]+"\n")
+	if _, err := Load(dir, ""); err != nil {
+		t.Errorf("a config of exactly the cap must load, got %v", err)
+	}
+}
+
+// TestValidateProject_ContainsCAPaths pins CFG-1 mitigation 1 at the point
+// build and update call: a CA path outside the project fails validation.
+// tlsutil's tests cover the symlink and directory cases.
+func TestValidateProject_ContainsCAPaths(t *testing.T) {
+	outside := t.TempDir()
+	writeFile(t, outside, "ca.pem", "not read")
+
+	src := t.TempDir()
+	writeFile(t, src, "ca.pem", "not read either")
+
+	cfg := validConfig()
+	cfg.TLS.CACertPaths = []string{"ca.pem"}
+	if err := ValidateProject(src, cfg); err != nil {
+		t.Errorf("a CA inside the project must pass, got %v", err)
+	}
+
+	cfg.TLS.CACertPaths = []string{filepath.Join(outside, "ca.pem")}
+	if err := ValidateProject(src, cfg); err == nil || !strings.Contains(err.Error(), "outside the project") {
+		t.Errorf("a CA outside the project must fail, got %v", err)
+	}
+
+	// Validate's own rules still run first.
+	cfg = validConfig()
+	cfg.TLS.Insecure = true
+	if err := ValidateProject(src, cfg); err == nil {
+		t.Error("ValidateProject skipped Validate")
+	}
+}

@@ -296,6 +296,16 @@ they control. That is the feature. Secrets that happen to be valid X.509 certifi
 (e.g. a client cert) would still pass the parser — accepted, because the subject/fingerprint
 log makes it visible.
 
+**Status (2026-12-27, branch `fix/security-go-1.26.12-ca-validation`).** Mitigations 1
+and 2 are implemented. Every `tls.ca_cert_paths` entry, `tls.ca_dir_path`, and each
+`.pem`/`.crt` file inside that directory must resolve, with symlinks followed, to a path
+inside the project (`tlsutil.containedPath`); the check runs at load time through
+`config.ValidateProject` and again where the files are read. Every file must hold only PEM
+`CERTIFICATE` blocks that parse as X.509. The operator's `--ca-cert` / `NIMBOPACKS_CA_CERT`
+path is exempt and travels in `TLSConfig.OperatorCACertPaths`, which has no YAML key, so a
+config cannot reach it. Breaking for configs naming a CA outside the project; the migration
+is `--ca-cert`.
+
 ---
 
 ### CFG-2 — `project.name` is unvalidated and becomes a registry reference
@@ -514,6 +524,12 @@ A and B.
 **Residual risk:** `build.command` remains arbitrary shell by design (§4.0). Validation
 does not change that and must not pretend to.
 
+**Status (2026-12-27).** Mitigation A and the read cap are implemented:
+`config.ValidateProject` (Validate, then the CFG-1 path check) runs straight after `Load`
+in both `pipeline.Build` and `update.Check`, before a backend is selected or grype runs, and
+`Load` refuses files over 1 MiB. Regression tests cover both entry points. Mitigation B
+(`KnownFields(true)` as an error) is not done; unknown keys remain a warning.
+
 ---
 
 ## 5. Surface 2 — Toolchain download integrity
@@ -641,6 +657,16 @@ malicious upstream release that is pinned *into* the lock by a routine Dependabo
 bump would still be installed. Signature verification (Phase 2) plus human review of lock
 bumps is the answer; until then, lock changes must be a CODEOWNERS-protected path (CI-4).
 
+**Status (2026-12-27).** Phase 1 is implemented. `internal/toolchain/toolchain.lock`
+is embedded with `go:embed` and pins version, exact asset name and SHA-256 for melange,
+apko and grype on darwin/linux × amd64/arm64. Verification is unconditional: an unpinned
+version or platform needs `--tool-sha256`, and a digest that disagrees with the lock is
+refused. The archive is hashed before anything is written, the binary goes to a temp file
+in the destination directory and is renamed into place only after extraction succeeds, and
+the GitHub token is never sent to the asset download (tested). `toolchain upgrade` now moves
+to the locked versions rather than the latest release. Still open: cosign verification
+(Phase 2), a `--toolchain-lock` override, and a `CODEOWNERS` entry for the lock file.
+
 ---
 
 ### TCH-2 — Release asset selected by substring match against a denylist
@@ -689,6 +715,10 @@ containing all three decoy names above.
 
 **Residual risk:** adding a new platform requires a lock entry. That is correct — an
 unlocked platform should fail loudly rather than guess.
+
+**Status (2026-12-27).** Implemented. The asset is chosen by exact name from the lock
+(`<tool>_<version>_<goos>_<goarch>.tar.gz`); a release without that name is an error. A test
+lists decoy assets that the old substring matcher would have picked before the real one.
 
 ---
 
@@ -802,6 +832,11 @@ network path. The `//nolint:gosec` at `tlsutil.go:69` means the linter will not 
 
 **Residual risk:** an operator can still set the env var. That is the intended, visible,
 non-propagating escape hatch.
+
+**Status (2026-12-27).** The hard-fail step is implemented: `config.Validate` rejects
+`tls.insecure: true` with an error that names `--ca-cert` as the alternative, and `false` or
+an absent key still loads. The struct field remains so that such configs keep parsing;
+removing it is the later step, after `KnownFields` becomes an error.
 
 ---
 
@@ -1049,6 +1084,13 @@ configuration can be audited with Docker available.
 is a severity multiplier for CFG-3. Both are P1; land RUN-1 first so CFG-3 is scored
 against the runner state that is actually in effect, not split across tranches in the
 wrong order (§11).
+
+**Status (2026-12-27).** Implemented. There is no automatic fallback: without
+`bwrap` the wolfi backend fails with an error that names `--runner docker`. `--runner` is a
+CLI flag on `build` and `update` only (never a `nimpack.yaml` field), the wolfi backend owns
+the valid set (`bubblewrap`, `docker`), and every build prints the runner it uses. A test
+stubs `LookPath` with only `docker` present and asserts the build refuses before creating a
+work directory.
 
 ---
 
@@ -1403,7 +1445,9 @@ network-call audit on any job); no `govulncheck`; no `gitleaks`; no `gosec` in
 
 **Status since this revision was written.** The three tag references above are now
 SHA-pinned, `gitleaks` and `govulncheck` jobs exist in `ci.yml`, and `harden-runner` runs
-on the `ci.yml` jobs. `gosec` in `.golangci.yaml` is still outstanding.
+on the `ci.yml` jobs. As of 2026-12-27 `gosec` is enabled in `.golangci.yaml`, so the
+existing lint job enforces it; `_test.go` files are excluded, matching standalone gosec,
+and suppressions use `// #nosec Gxxx -- reason`. `task gosec` runs the standalone tool.
 
 **Phase 1 mitigation.** Keep `harden-runner` in `audit` mode until the real egress set is
 known, then move it to `block`; enable `gosec` in `.golangci.yaml`.

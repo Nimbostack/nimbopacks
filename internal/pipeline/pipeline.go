@@ -19,6 +19,7 @@ type BuildOptions struct {
 	Push        bool
 	BackendName string // "wolfi", or "" for auto-select
 	CACertPath  string // CLI/env override for custom CA cert
+	Runner      string // --runner: build sandbox, validated by the backend ("" = backend default)
 }
 
 // portsWarning returns the once-per-build stderr message for a config that
@@ -44,10 +45,16 @@ func Build(ctx context.Context, opts BuildOptions) (*backend.ImageResult, error)
 	if cfg == nil {
 		return nil, fmt.Errorf("nimpack.yaml not found in %s; run `nimbopacks init` to generate one, or `nimbopacks detect` to auto-detect your project", opts.SourceDir)
 	}
+	// Validate before anything else runs (threat-model CFG-4). This sees only
+	// what nimpack.yaml asked for; the CLI's CA path is merged in after.
+	if err := config.ValidateProject(opts.SourceDir, cfg); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 
-	// Merge CLI/env CA cert into config (CLI wins over yaml).
+	// Add the CLI/env CA cert. It is kept apart from tls.ca_cert_paths so the
+	// project-directory rule for nimpack.yaml paths does not apply to it.
 	if opts.CACertPath != "" {
-		cfg.TLS.CACertPaths = append(cfg.TLS.CACertPaths, opts.CACertPath)
+		cfg.TLS.OperatorCACertPaths = append(cfg.TLS.OperatorCACertPaths, opts.CACertPath)
 	}
 
 	fmt.Printf("  → %s %s (pack: %s)\n", cfg.Project.Name, cfg.Project.Version, cfg.Build.Pack)
@@ -105,6 +112,7 @@ func Build(ctx context.Context, opts BuildOptions) (*backend.ImageResult, error)
 	buildResult, err := b.BuildPackage(ctx, plan, backend.BuildOpts{
 		SourceDir: opts.SourceDir,
 		TLS:       cfg.TLS,
+		Runner:    opts.Runner,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build: %w", err)

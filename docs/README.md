@@ -18,7 +18,7 @@ the pack interface. Nothing here overrides it. If a document here disagrees with
    Anything that adds a public contract, changes the schema, adds a dependency or changes
    how an image is built needs one; the pull request is a fine place for it.
 2. Implementation, test-first, on a feature branch.
-3. `task fmt && task lint && task test`, plus the affected samples.
+3. `task fmt && task lint && task test && task security`, plus the affected samples.
 4. Peer review. Security sign-off if the change touches `internal/toolchain`,
    `internal/utils/tlsutil`, `pkg/backend`, or `.github/workflows`.
 5. A PR with a Conventional Commit title.

@@ -185,7 +185,7 @@ func runInitFromTemplate(srcDir, templateName string, force bool) error {
 		return err
 	}
 
-	if err := os.WriteFile(outputPath, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(outputPath, []byte(content), 0o644); err != nil { // #nosec G306 -- nimpack.yaml is a source file the user commits
 		return err
 	}
 
@@ -264,7 +264,7 @@ func runDetectAndGenerate(srcDir string, force bool) error {
 		}
 	}
 
-	if err := os.WriteFile(outputPath, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(outputPath, []byte(content), 0o644); err != nil { // #nosec G306 -- nimpack.yaml is a source file the user commits
 		return err
 	}
 
@@ -336,6 +336,7 @@ func buildCmd() *cobra.Command {
 		push        bool
 		backendName string
 		caCertPath  string
+		runner      string
 	)
 
 	cmd := &cobra.Command{
@@ -349,7 +350,12 @@ Use 'nimbopacks init' to create one.
 Custom CA certificates (for corporate proxies / private registries):
   nimbopacks build --ca-cert /path/to/ca.pem
   NIMBOPACKS_CA_CERT=/path/to/ca.pem nimbopacks build
-  Or configure in nimpack.yaml under tls.ca_cert_paths`,
+  Or configure in nimpack.yaml under tls.ca_cert_paths (files inside the
+  project only; --ca-cert may point anywhere)
+
+Build sandbox:
+  The default runner is bubblewrap. If it is not installed the build fails
+  rather than switching sandbox; pass --runner docker to choose Docker.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			srcDir := "."
@@ -364,6 +370,7 @@ Custom CA certificates (for corporate proxies / private registries):
 				OutputDir:   outputDir,
 				Push:        push,
 				BackendName: backendName,
+				Runner:      runner,
 			}
 
 			// CLI --ca-cert flag or env var override.
@@ -385,6 +392,7 @@ Custom CA certificates (for corporate proxies / private registries):
 	cmd.Flags().BoolVar(&push, "push", false, "Push to registry after build")
 	cmd.Flags().StringVar(&backendName, "backend", "", "Build backend to use (default: wolfi if available)")
 	cmd.Flags().StringVar(&caCertPath, "ca-cert", "", "Path to custom CA certificate (PEM). Also: NIMBOPACKS_CA_CERT env var")
+	cmd.Flags().StringVar(&runner, "runner", "", "Build sandbox, validated by the backend (wolfi: bubblewrap, the default, or docker, which runs the build under the host's root Docker daemon)")
 	return cmd
 }
 
@@ -408,7 +416,15 @@ func toolchainCmd() *cobra.Command {
 
 	install := &cobra.Command{
 		Use:   "install",
-		Short: "Download and install melange + apko + grype",
+		Short: "Download, verify and install melange + apko + grype",
+		Long: `Downloads melange, apko and grype and verifies each release archive
+against a SHA-256 digest before installing it.
+
+With no flags, installs the versions pinned in this nimbopacks release's
+toolchain lock. A version the lock does not pin for this platform needs its
+digest, taken from the upstream release's checksums file:
+
+  nimbopacks toolchain install --melange-version v0.65.0 --melange-sha256 <digest>`,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			versions := toolchain.ToolVersions{
 				Melange: melangeVersion,
@@ -434,13 +450,13 @@ func toolchainCmd() *cobra.Command {
 			return toolchain.Install(context.Background(), versions, checksums)
 		},
 	}
-	install.Flags().StringVar(&toolVersion, "version", "", "Pin melange, apko and grype to the same version")
-	install.Flags().StringVar(&melangeVersion, "melange-version", "", "Pin melange to a specific version (overrides --version)")
-	install.Flags().StringVar(&apkoVersion, "apko-version", "", "Pin apko to a specific version (overrides --version)")
-	install.Flags().StringVar(&grypeVersion, "grype-version", "", "Pin grype to a specific version (overrides --version)")
-	install.Flags().StringVar(&melangeSHA256, "melange-sha256", "", "Expected sha256 digest of the melange release archive")
-	install.Flags().StringVar(&apkoSHA256, "apko-sha256", "", "Expected sha256 digest of the apko release archive")
-	install.Flags().StringVar(&grypeSHA256, "grype-sha256", "", "Expected sha256 digest of the grype release archive")
+	install.Flags().StringVar(&toolVersion, "version", "", "Install this version of melange, apko and grype (default: the pinned versions)")
+	install.Flags().StringVar(&melangeVersion, "melange-version", "", "Install this melange version (overrides --version)")
+	install.Flags().StringVar(&apkoVersion, "apko-version", "", "Install this apko version (overrides --version)")
+	install.Flags().StringVar(&grypeVersion, "grype-version", "", "Install this grype version (overrides --version)")
+	install.Flags().StringVar(&melangeSHA256, "melange-sha256", "", "Expected sha256 of the melange release archive (required for an unpinned version)")
+	install.Flags().StringVar(&apkoSHA256, "apko-sha256", "", "Expected sha256 of the apko release archive (required for an unpinned version)")
+	install.Flags().StringVar(&grypeSHA256, "grype-sha256", "", "Expected sha256 of the grype release archive (required for an unpinned version)")
 
 	status := &cobra.Command{
 		Use:   "status",
@@ -457,7 +473,7 @@ func toolchainCmd() *cobra.Command {
 
 	upgrade := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Upgrade to latest melange + apko",
+		Short: "Install the versions this nimbopacks release pins, if they differ",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return toolchain.Upgrade(context.Background())
 		},
@@ -580,6 +596,7 @@ func updateCmd() *cobra.Command {
 		grypeConfig string
 		cfgFile     string
 		backendName string
+		runner      string
 	)
 
 	cmd := &cobra.Command{
@@ -638,6 +655,7 @@ Cache the grype vulnerability DB in CI:
 				GrypeConfig: grypeConfig,
 				DBCachePath: dbCachePath,
 				BackendName: backendName,
+				Runner:      runner,
 			}
 
 			fmt.Println("🌩️  nimbopacks update")
@@ -650,13 +668,12 @@ Cache the grype vulnerability DB in CI:
 
 			// Write report to file or stdout.
 			if outputPath != "" {
-				f, err := os.Create(outputPath)
+				f, err := os.Create(outputPath) // #nosec G304 -- --output is the operator's own CLI flag
 				if err != nil {
 					return fmt.Errorf("opening output file: %w", err)
 				}
 				if err := update.Format(report, format, f); err != nil {
-					f.Close()
-					return err
+					return errors.Join(err, f.Close())
 				}
 				if err := f.Close(); err != nil {
 					return fmt.Errorf("closing output file: %w", err)
@@ -694,6 +711,7 @@ Cache the grype vulnerability DB in CI:
 	cmd.Flags().StringVar(&grypeConfig, "grype-config", "", "Path to grype policy file (.grype.yaml)")
 	cmd.Flags().StringVarP(&cfgFile, "config", "c", "", "Path to nimpack.yaml")
 	cmd.Flags().StringVar(&backendName, "backend", "", "Build backend to use (default: wolfi if available)")
+	cmd.Flags().StringVar(&runner, "runner", "", "Build sandbox, validated by the backend (wolfi: bubblewrap, the default, or docker, which runs the build under the host's root Docker daemon)")
 
 	return cmd
 }

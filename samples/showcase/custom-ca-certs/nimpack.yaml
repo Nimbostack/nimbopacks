@@ -29,13 +29,15 @@ image:
 # packages from a private registry that uses a self-signed cert, or your
 # application makes outbound HTTPS calls to internal services.
 tls:
-  # Explicit list of PEM files. Paths are absolute or relative to the
-  # project root. Listed certs are concatenated in order.
+  # Explicit list of PEM files, relative to the project root. Each must
+  # resolve to a file inside the project; for a CA elsewhere on the build
+  # host, use `nimbopacks build --ca-cert <path>`. Listed certs are
+  # concatenated in order.
   ca_cert_paths:
     - certs/example-ca.pem
 
-  # Alternative: point at a directory and load every .pem / .crt inside.
-  # Useful when you mirror the host's /usr/local/share/ca-certificates.
+  # Alternative: point at a directory inside the project and load every
+  # .pem / .crt in it.
   # ca_dir_path: certs/
 
   # Whether custom CAs are added to the final image's trust store so the
@@ -43,8 +45,3 @@ tls:
   # if you only need the CAs during build (e.g., to fetch deps) and
   # don't want them baked into the published image.
   # inject_into_image: true
-
-  # NEVER set in production. Disables TLS verification entirely — useful
-  # only as a one-off diagnostic when you suspect a CA issue and want to
-  # rule TLS out as the cause.
-  # insecure: false

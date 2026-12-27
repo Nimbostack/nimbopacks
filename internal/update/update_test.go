@@ -1,6 +1,8 @@
 package update
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -199,5 +201,20 @@ func TestValidFailOn(t *testing.T) {
 		if ValidFailOn(v) {
 			t.Errorf("ValidFailOn(%q) = true, want false", v)
 		}
+	}
+}
+
+// TestCheck_ValidatesConfig is CFG-4's regression test for the update path:
+// even with --sbom, which skips the build, an invalid config is refused
+// before grype runs.
+func TestCheck_ValidatesConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfg := "project:\n  name: app\n  version: 1.0.0\nbuild:\n  pack: golang\ntls:\n  insecure: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "nimpack.yaml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Check(t.Context(), CheckOptions{SourceDir: dir, SBOMPath: filepath.Join(dir, "sbom.json")})
+	if err == nil || !strings.Contains(err.Error(), "tls.insecure") {
+		t.Fatalf("want the tls.insecure validation error, got %v", err)
 	}
 }

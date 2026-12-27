@@ -185,6 +185,10 @@ task test                                        # all tests
 task test-verbose                                # all tests with verbose output
 go test ./pkg/packs/dotnet/...                   # one pack
 go test -v -run TestDetect_Solution ./...        # one test
+task security                                    # govulncheck + gosec (task vuln / task gosec run one)
 ```
+
+gosec must stay at zero issues. When a finding is a false positive, suppress that one line
+with `// #nosec G304 -- why this is safe` rather than excluding the rule.
 
 Pack tests create temp directories with `t.TempDir()` and write fixture files with a `writeFile` helper. See any existing pack test for the pattern.

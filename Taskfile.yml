@@ -4,6 +4,15 @@ vars:
   VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
   LDFLAGS: -ldflags "-s -w -X main.version={{.VERSION}}"
+  # The scanners run on the Go version go.mod declares, which is the one CI
+  # installs. A newer local Go can crash them (govulncheck v1.1.4 panics on
+  # go1.27) or change the stdlib findings they report.
+  GO_VERSION:
+    sh: awk '/^go /{print $2}' go.mod
+  # Pinned, not @latest, so a local run matches CI. Keep GOVULNCHECK_VERSION in
+  # step with the vuln job in .github/workflows/ci.yml.
+  GOVULNCHECK_VERSION: v1.1.4
+  GOSEC_VERSION: v2.31.0
 
 tasks:
   build:
@@ -41,6 +50,26 @@ tasks:
     desc: Lint the code with golangci-lint
     cmds:
       - golangci-lint run --tests --timeout 10m --fix --config ./.golangci.yaml ./...
+
+  vuln:
+    desc: Scan for reachable known vulnerabilities with govulncheck
+    env:
+      GOTOOLCHAIN: go{{.GO_VERSION}}
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}} ./...
+
+  gosec:
+    desc: Static security analysis with gosec (justify exceptions inline with "#nosec Gxxx -- why")
+    env:
+      GOTOOLCHAIN: go{{.GO_VERSION}}
+    cmds:
+      - go run github.com/securego/gosec/v2/cmd/gosec@{{.GOSEC_VERSION}} -quiet ./...
+
+  security:
+    desc: Run every security scan (govulncheck, gosec)
+    cmds:
+      - task: vuln
+      - task: gosec
 
   clean:
     desc: Remove build output and coverage artifacts

@@ -38,7 +38,7 @@ func BuildsDir() string {
 // NewBuildWorkDir creates a new timestamped build workspace under BuildsDir.
 // The directory is created before returning.
 func NewBuildWorkDir() (string, error) {
-	if err := os.MkdirAll(BuildsDir(), 0o755); err != nil {
+	if err := os.MkdirAll(BuildsDir(), 0o755); err != nil { // #nosec G301 -- build workspaces; the CA bundle and signing key inside are written 0600
 		return "", fmt.Errorf("creating builds dir: %w", err)
 	}
 	dir, err := os.MkdirTemp(BuildsDir(), time.Now().Format("20060102-150405-"))
@@ -82,7 +82,7 @@ func Clean(entries []CacheEntry) error {
 			errs = append(errs, fmt.Errorf("removing %s: %w", e.Path, err))
 			continue
 		}
-		if err := os.MkdirAll(e.Path, 0o755); err != nil {
+		if err := os.MkdirAll(e.Path, 0o755); err != nil { // #nosec G301 -- recreates a cache dir with its original mode
 			errs = append(errs, fmt.Errorf("recreating %s: %w", e.Path, err))
 		}
 	}
