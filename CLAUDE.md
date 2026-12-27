@@ -69,6 +69,7 @@ is `internal/`.
 task build          # → bin/
 task test           # all tests   (test-verbose, test-cover also available)
 task lint           # golangci-lint (--fix)
+task security       # govulncheck + gosec, on go.mod's Go (also: task vuln, task gosec)
 task fmt            # gofumpt
 task install        # go install
 task clean
