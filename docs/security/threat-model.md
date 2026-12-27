@@ -48,9 +48,11 @@ pending `docs/spec/nimpack-v1.md` — is recorded in §4.1.
  no `feature-remote-repos` branch.** Modelling it now would be fiction. It must be
  modelled before the first line of that package merges, and it is a security sign-off
  surface when it arrives.
+ **Draft model: §9A (SRC-1 to SRC-6), for ADR-0006, which names the package
+ `internal/source/`.**
 - **Registry push authentication.** `AssembleImage` shells out to `docker push`
  (`wolfi.go:229`) and inherits ambient Docker credentials. Deferred until a first-class
- push path exists.
+ push path exists. **ADR-0006 creates that path. Draft model: §9A, REG-1.**
 
 ### 1.3 Not modelled because the surface does not exist
 
@@ -1545,6 +1547,156 @@ Mitigation A's call site).
 **Residual risk:** none for this class once containment is enforced. The accepted
 suppression-by-design risk above is unaffected — this only closes the path-handling gap
 around it.
+
+---
+
+## 9A. Surface 7 — Upstream source fetch and the registry push path (draft)
+
+**Status: DRAFT, for sign-off before any code merges.** Nothing here is implemented. The
+design is [ADR-0006](../adr/0006-upstream-source-and-multi-arch.md), and references like
+"A5" point to its decisions. §1.2 required this surface to be modelled before the first
+line of remote-source code merges, and required a model of push authentication once a
+first-class push path exists. ADR-0006 creates both. The scores below are for the threat
+as it would exist **without** the mitigation, so they show why each mitigation is
+mandatory. The residual after mitigation is stated for each.
+
+**STRIDE: Tampering, Information disclosure, Elevation of privilege, Denial of service.**
+
+**The governing fact.** `source.git.url` is repository content, so a fork PR controls it.
+Before ADR-0006, the only network peers a build talked to were Wolfi, GitHub releases (the
+toolchain) and the registry the operator named. After it, a build fetches from a host the
+PR author chose, and the host side processes what comes back.
+
+### SRC-1 — The host's `git` parses a repository chosen by an attacker
+
+| | |
+|---|---|
+| **Class** | Parser exposure of a privileged process to hostile input (CWE-20) |
+| **STRIDE** | Elevation of privilege, Denial of service |
+| **Severity** | **S5 Critical** unsandboxed (code runs as the CI user, next to signing credentials) |
+| **Exploitability** | **E2 Hard** (needs a reachable bug in `git`'s fetch or checkout path); E3 once a public CVE exists and hosts lag on patches |
+| **Owner** | Principal Architect (`internal/source`), Security Engineer (sign-off) |
+
+**Attack path.** A PR sets `url` to a server the attacker controls. The server sends a pack
+or tree built to trigger a bug in `git`. Recent clone-time RCEs (CVE-2024-32002,
+CVE-2025-48384) needed submodules, but the next one may not.
+
+**Mitigation (ADR-0006 A5).** `git` runs inside bubblewrap, with no `/home`, a cleared
+environment, one writable directory and only network access shared. A missing `bwrap`
+fails the build, and an unsandboxed fetch needs the invocation-only
+`--fetch-sandbox none`. Submodules, LFS smudge, hooks and fsmonitor are disabled, and
+`protocol.allow=never` allows https only. Measured 2026-12-27: the sandboxed fetch works
+against GitHub, and `/home` does not exist inside it.
+
+**Residual.** S4/E1: an escape needs a `git` bug **and** a bubblewrap or kernel bug.
+Inside the sandbox, a compromised `git` can still write anything into `/src`, which the
+build then consumes. That is no worse than the attacker's own source, which is what is
+being built anyway. DoS: `--depth 1` and a context timeout bound the fetch, but there is
+no byte cap (S2/E5, accepted). `--fetch-sandbox none` restores the S5 exposure, and it is
+the operator's choice (§2.1).
+
+### SRC-2 — Option or transport injection through `url` or `ref`
+
+| | |
+|---|---|
+| **Class** | Argument injection (CWE-88); command execution through a git transport (`ext::`) |
+| **STRIDE** | Elevation of privilege, Information disclosure |
+| **Severity** | **S5 Critical** (`ext::sh -c …` runs a command; `file://` reads host repositories into the image) |
+| **Exploitability** | **E5 Trivial** (one field in a PR) |
+
+**Mitigation (A3, A5), in two independent layers.** First, at load: `url` must be
+`https` with a host and no userinfo, query, fragment or leading `-`, and `ref` must match
+a charset that cannot begin with `-`. Second, at fetch: `protocol.allow=never
+protocol.https.allow=always` refuses every other transport, even if validation is
+bypassed, and positional arguments follow `--`. **Residual:** none known for this class
+while both layers hold. A test pins each layer separately.
+
+### SRC-3 — A CI runner's network position is used to fetch internal code and publish it
+
+| | |
+|---|---|
+| **Class** | Confused deputy (server-side request forgery through the build); secret disclosure |
+| **STRIDE** | Information disclosure |
+| **Severity** | **S4 High** (private source ends up in a pushed, possibly public image) |
+| **Exploitability** | **E4 Easy** (needs a runner that can reach an internal git server, plus a pipeline that builds PRs and pushes) |
+
+**Mitigation (A5, A7).** The fetch never uses ambient credentials: credential helpers and
+the user's global and system git config are off, and `$HOME` is absent. Redirects are
+off. `NIMBOPACKS_SOURCE_HOSTS`, an operator-only variable, limits fetches to the hosts it
+names. **Residual:** when the variable is unset, internal servers that need no
+authentication can still be reached. The default stays open so that local use works
+without setup. **Recommendation:** every CI pipeline that builds untrusted PRs sets
+`NIMBOPACKS_SOURCE_HOSTS`. The CI docs will say so.
+
+### SRC-4 — The private-repository token leaks
+
+| | |
+|---|---|
+| **Class** | Credential exposure (CWE-522) |
+| **STRIDE** | Information disclosure |
+| **Severity** | **S4 High** |
+| **Exploitability** | **E4 Easy** without the mitigation (a PR points `url` at an attacker host and gets the token in the `Authorization` header) |
+
+**Mitigation (A10).** The token is used only when `NIMBOPACKS_SOURCE_HOSTS` is set and
+names the URL's host. A token without a host list fails the build. The token is written
+to a `0600` file, mounted read-only into the sandbox as `GIT_CONFIG_GLOBAL`, scoped to
+`http.https://<host>/`, and deleted when the fetch ends. It never appears on a command
+line, and it can't follow a redirect, because redirects are off. **Residual:** a `git`
+bug that runs code inside the sandbox (SRC-1) can read the token. The impact is limited
+to that token, so S3/E2.
+
+### SRC-5 — The fetched tree reaches outside itself
+
+| | |
+|---|---|
+| **Class** | Link following (CWE-59), path traversal (CWE-22) |
+| **STRIDE** | Information disclosure, Tampering |
+| **Severity** | **S4 High** (a symlink to `~/.ssh/id_ed25519` copied into a published image) |
+| **Exploitability** | **E5 Trivial** (commit a symlink upstream) — *unverified* whether melange's `--source-dir` copy follows links; this entry assumes it does |
+
+**Mitigation (A6, A9).** Before anything reads the tree, an `Lstat` walk refuses
+absolute and escaping symlinks, device files, FIFOs and sockets, and removes `.git`.
+`source.overlay` uses CFG-1's containment check, and symlinks in the overlay are refused.
+**Residual:** none known for fetched trees. **Finding carried over:** the same symlink
+question applies to *local* project trees today, before ADR-0006, and is not covered by
+any entry in this document. It should be filed as its own item: either test melange's
+copy behaviour or apply A6's walk to every source tree.
+
+### SRC-6 — A staged-build directory is swapped between runners
+
+| | |
+|---|---|
+| **Class** | Tampering with a build intermediate (CWE-345, insufficient verification of data authenticity) |
+| **STRIDE** | Tampering |
+| **Severity** | **S5 Critical** (replaced APKs reach a published image) |
+| **Exploitability** | **E3 Moderate** (needs write access to the CI artifact store, or a compromised runner for one arch) |
+
+**Mitigation (ADR-0006 C2, C3), and what it does not do.** `stage.json` is checked
+against the config (name, version, commit, plan hash, archs). That catches a mismatched
+or stale stage. It is a **consistency** check, not an **authenticity** check: each
+stage's signing key travels inside the stage directory. **Residual:** S5/E3, accepted, and
+documented in the ADR. The integrity of a stage directory rests on the CI artifact store.
+**Recommendation:** pipelines record a sha256 or build attestation of each stage artifact
+in the producing job and check it in the consuming job. A later ADR may make nimbopacks do
+this itself.
+
+### REG-1 — Pushing uses ambient registry credentials, and the repository chose the destination
+
+| | |
+|---|---|
+| **Class** | Confused deputy (the operator's credentials, the repository's choice of target) |
+| **STRIDE** | Tampering, Spoofing |
+| **Severity** | **S4 High** before ADR-0006: `--push` with no `--tag` pushes to a name taken from `project.name` (the CFG-2 crossing) |
+| **Exploitability** | **E3 Moderate** (needs a pipeline that runs `--push` on untrusted configs) |
+
+**Mitigation (B6, B7).** `--push` requires `--tag`, so the destination always comes from
+the invocation. The push uses `apko publish`. apko is pinned and verified (TCH-1) and
+reads the Docker config keychain, as `docker push` did. The pushed digest must equal the
+digest of the tarball whose SBOMs were scanned (measured equal 2026-12-27).
+**Residual:** credentials stay ambient. Every registry the user is logged into can be
+reached by the apko process, though only the `--tag` target is written. On a digest
+mismatch, the tag moves before the build fails (S3/E1). The repository still decides
+*what* is pushed. That is by design (§4.0).
 
 ---
 
