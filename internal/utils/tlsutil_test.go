@@ -117,6 +117,44 @@ func TestLoadCACertsRejectsSecretAfterValidCert(t *testing.T) {
 	}
 }
 
+// TestLoadCACertsRejectsTruncatedBlock covers a key block with no END line.
+// pem.Decode treats it as filler text, so before the BEGIN-line count it
+// passed both after the last certificate and between two certificates, and
+// the key bytes were copied into the image.
+func TestLoadCACertsRejectsTruncatedBlock(t *testing.T) {
+	truncatedKey, _, ok := strings.Cut(fakeSSHKey, "-----END")
+	if !ok {
+		t.Fatal("fixture has no END line")
+	}
+	cases := map[string][]byte{
+		"after the last cert": append(testCertPEM(t, "a"), truncatedKey...),
+		"between two certs":   append(append(testCertPEM(t, "a"), truncatedKey...), testCertPEM(t, "b")...),
+	}
+	for name, data := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, "ca.pem", data)
+			_, err := LoadCACerts(dir, types.TLSConfig{CACertPaths: []string{"ca.pem"}})
+			if err == nil || !strings.Contains(err.Error(), "truncated") {
+				t.Fatalf("want a truncated-block error, got %v", err)
+			}
+			if strings.Contains(err.Error(), "not-a-key") {
+				t.Errorf("error echoes file content: %q", err)
+			}
+		})
+	}
+}
+
+// Text after a certificate that has no BEGIN line is allowed: CA bundles
+// carry comment headers, and validateCertPEM's contract permits them.
+func TestLoadCACertsAllowsTrailingText(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "ca.pem", append(testCertPEM(t, "a"), "# end of bundle\n"...))
+	if _, err := LoadCACerts(dir, types.TLSConfig{CACertPaths: []string{"ca.pem"}}); err != nil {
+		t.Fatalf("trailing comment rejected: %v", err)
+	}
+}
+
 func TestLoadCACertsValidatesDirEntries(t *testing.T) {
 	dir := t.TempDir()
 	certs := filepath.Join(dir, "certs")

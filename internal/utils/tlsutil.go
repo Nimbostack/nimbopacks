@@ -3,6 +3,7 @@
 package tlsutil
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -158,8 +159,14 @@ func containedPath(srcDir, path, field string) (string, error) {
 // trusted, and the bundle is copied into the image by default. A path that
 // points at an SSH key or a registry credential file must therefore fail the
 // build rather than ship (threat model CFG-1, mitigation 2). Text between
-// PEM blocks is allowed, as in the comment headers of common CA bundles.
+// PEM blocks is allowed, as in the comment headers of common CA bundles, but
+// a BEGIN line is not text: every one must open a block that decodes.
 func validateCertPEM(data []byte) error {
+	// pem.Decode skips anything it cannot decode as if it were comment text,
+	// including a block with no END line. A truncated private key after the
+	// last certificate, or between two, would otherwise pass and be copied
+	// into the image. Counting BEGIN lines against decoded blocks rejects both.
+	begins := bytes.Count(data, []byte("-----BEGIN"))
 	count := 0
 	for rest := data; ; {
 		var block *pem.Block
@@ -178,6 +185,9 @@ func validateCertPEM(data []byte) error {
 	}
 	if count == 0 {
 		return errors.New("no PEM certificates found")
+	}
+	if begins != count {
+		return fmt.Errorf("%d PEM BEGIN line(s) but only %d complete block(s); a block is truncated or malformed", begins, count)
 	}
 	return nil
 }
