@@ -3,6 +3,43 @@
 Notable changes, newest first. This project follows [semantic versioning](https://semver.org/);
 while the major version is 0, a change to the configuration surface is a minor bump.
 
+## Unreleased
+
+### Upgrading
+
+**Security fixes that change behavior.** Each one closes an item in `docs/security/threat-model.md`.
+
+- **CA paths in `nimpack.yaml` must stay inside the project.** `tls.ca_cert_paths`, `tls.ca_dir_path` and
+  every file in that directory must resolve, symlinks included, to a path inside the project directory. A
+  config naming `/etc/ssl/internal/proxy-ca.pem` now fails validation; pass it with
+  `nimbopacks build --ca-cert <path>` or `NIMBOPACKS_CA_CERT` instead. A config may come from a repository you
+  did not write, and before this it could read any file on the build host into the image. (CFG-1)
+- **CA files must contain only certificates.** Each file must hold PEM `CERTIFICATE` blocks that parse as
+  X.509. A private key or any other content fails the build instead of being copied into the image. (CFG-1)
+- **`tls.insecure: true` is rejected.** It never disabled verification; it was parsed and ignored. Remove the
+  key and trust the CA instead. `insecure: false` and an absent key still load. (TLS-1)
+- **No automatic fallback to Docker.** Without bubblewrap, `build` and `update` now fail and say so, instead
+  of quietly running melange under the host's root Docker daemon. Pass `--runner docker` to choose it. Every
+  build prints the runner it uses. (RUN-1)
+- **The toolchain is pinned and always verified.** `toolchain install` downloads the melange, apko and grype
+  versions this release pins, by exact asset name, and checks each against a SHA-256 built into the binary.
+  An unpinned `--melange-version`, `--apko-version` or `--grype-version` needs its digest via the matching
+  `--*-sha256` flag. `toolchain upgrade` moves to the pinned versions; it no longer follows the latest
+  release. (TCH-1, TCH-2)
+- **`nimpack.yaml` is validated before every build and scan.** The validator existed but nothing called it,
+  so a config it would reject used to build. `nimpack.yaml` files over 1 MiB are refused. (CFG-4)
+
+### Security
+
+- Go 1.26.12, which fixes three standard-library vulnerabilities govulncheck found reachable under 1.26.11
+  (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+- `gosec` runs in the lint job through `.golangci.yaml`, and `task security` runs govulncheck and gosec
+  locally on the Go version in `go.mod`. (CI-6)
+- The CA bundle nimbopacks writes into the project directory is created `0600` and git-ignored; the copies
+  installed in the image stay world-readable.
+- A downloaded tool is written to a temporary file and renamed into place only after it verifies, so a
+  failed or tampered download never leaves a binary behind.
+
 ## 0.2.2 — 2026-11-16
 
 ### Fixed

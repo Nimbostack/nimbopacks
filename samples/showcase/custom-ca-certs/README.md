@@ -40,15 +40,15 @@ That's the minimum. With that one field set, the listed CA(s) are:
 
 ```yaml
 tls:
-  # 1. Explicit PEM file list. Paths are absolute or relative to the
-  #    project root. Multiple files are concatenated in the order listed.
+  # 1. Explicit PEM file list, relative to the project root. Every path
+  #    must resolve (symlinks included) to a file inside the project, and
+  #    every file must hold only PEM certificates. Multiple files are
+  #    concatenated in the order listed.
   ca_cert_paths:
     - certs/corporate-ca.pem
-    - /etc/ssl/internal/proxy-ca.pem
 
-  # 2. Or: a directory of PEM files. All .pem and .crt files in the
-  #    directory are loaded. Use this when you mirror the host's
-  #    /usr/local/share/ca-certificates layout.
+  # 2. Or: a directory of PEM files inside the project. All .pem and .crt
+  #    files in the directory are loaded.
   ca_dir_path: certs/
 
   # 3. Whether to inject the CAs into the final image's trust store.
@@ -56,13 +56,23 @@ tls:
   #    (e.g. to fetch deps) and don't want them in the published image.
   inject_into_image: true
 
-  # 4. Disable TLS verification entirely.
-  #    DEBUG ONLY. Never in production. Useful as a one-off diagnostic
-  #    when you suspect a CA issue and want to rule TLS out as the cause.
-  insecure: false
 ```
 
 You can combine `ca_cert_paths` and `ca_dir_path` — both are loaded.
+
+A CA bundle that lives outside the project, such as one your company
+installs at `/etc/ssl/internal/proxy-ca.pem`, goes on the command line
+instead. nimpack.yaml may come from a repository you did not write, so it
+cannot point the build at files elsewhere on your machine:
+
+```bash
+nimbopacks build --ca-cert /etc/ssl/internal/proxy-ca.pem
+# or
+NIMBOPACKS_CA_CERT=/etc/ssl/internal/proxy-ca.pem nimbopacks build
+```
+
+`tls.insecure: true` is rejected. Nimbopacks never disables TLS
+verification; trust the CA instead.
 
 ## 1. Build the image
 
@@ -110,9 +120,10 @@ Mount a service that uses your CA and watch the call succeed:
   forgot). Flip it to `true` (or remove it — `true` is the default).
 
 - **Symptom**: works on Linux, fails inside the build runner on macOS/WSL.
-  **Cause**: the docker runner doesn't see your host trust store. Custom
-  CAs **must** be declared in `nimpack.yaml`; we don't read host trust
-  stores implicitly (that would be both surprising and non-reproducible).
+  **Cause**: the docker runner (`--runner docker`) doesn't see your host
+  trust store. Custom CAs must be declared in `nimpack.yaml` (files inside
+  the project) or passed with `--ca-cert`; we don't read host trust stores
+  implicitly (that would be both surprising and non-reproducible).
 
 ## Reference
 
