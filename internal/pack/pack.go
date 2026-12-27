@@ -47,7 +47,7 @@ func FileExists(srcDir, filename string) bool {
 }
 
 func ReadFile(srcDir, filename string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(srcDir, filename))
+	data, err := os.ReadFile(filepath.Join(srcDir, filename)) // #nosec G304 -- packs read named project files during detection by design
 	if err != nil {
 		return "", err
 	}

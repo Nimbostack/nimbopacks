@@ -51,3 +51,7 @@ melange.rsa.pub
 # OS: Windows
 Thumbs.db
 .worktrees/
+
+# Custom CA bundle staged into the source tree during a build (0600, removed
+# when the build ends; this catches one orphaned by a killed build)
+.nimbopacks-ca-bundle.pem

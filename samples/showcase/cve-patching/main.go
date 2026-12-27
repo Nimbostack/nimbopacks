@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 )
 
 func main() {
@@ -18,7 +19,11 @@ func main() {
 	})
 
 	log.Printf("listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, nil))
+	srv := &http.Server{
+		Addr:              addr,
+		ReadHeaderTimeout: 10 * time.Second, // bounds slow-header (slowloris) clients
+	}
+	log.Fatal(srv.ListenAndServe())
 }
 
 func envOr(key, fallback string) string {

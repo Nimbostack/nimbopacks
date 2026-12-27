@@ -34,6 +34,9 @@ type CheckOptions struct {
 
 	// BackendName selects the build backend ("wolfi", or "" for auto-select).
 	BackendName string
+
+	// Runner is the --runner build sandbox, passed through to the backend.
+	Runner string
 }
 
 // Check runs a CVE scan and returns a structured report.
@@ -47,6 +50,9 @@ func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) 
 	}
 	if cfg == nil {
 		return nil, fmt.Errorf("nimpack.yaml not found in %s", opts.SourceDir)
+	}
+	if err := config.ValidateProject(opts.SourceDir, cfg); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
 	}
 
 	// Resolve grype config path (CLI flag > yaml field > default discovery by grype).
@@ -87,6 +93,7 @@ func buildForScan(ctx context.Context, opts CheckOptions) (*backend.ImageResult,
 		SourceDir:   opts.SourceDir,
 		ConfigPath:  opts.ConfigPath,
 		BackendName: opts.BackendName,
+		Runner:      opts.Runner,
 	}
 	imgResult, err := pipeline.Build(ctx, buildOpts)
 	if err != nil {

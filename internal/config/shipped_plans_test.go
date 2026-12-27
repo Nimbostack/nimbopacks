@@ -216,7 +216,9 @@ func TestShippedConfigs_LoadCleanly(t *testing.T) {
 			t.Errorf("%s: must load, got: %v", path, loadErr)
 			return nil
 		}
-		if vErr := Validate(cfg); vErr != nil {
+		// ValidateProject, not just Validate: it is what build and update
+		// run, and it is where the CA-path containment rule lives.
+		if vErr := ValidateProject(dir, cfg); vErr != nil {
 			t.Errorf("%s: must validate, got: %v", path, vErr)
 			return nil
 		}

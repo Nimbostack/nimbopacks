@@ -3,6 +3,7 @@ package wolfi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,9 +52,15 @@ func (b *Backend) Available(_ context.Context) (bool, string) {
 }
 
 func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts backend.BuildOpts) (*backend.BuildResult, error) {
+	// Settle the sandbox before anything is written, so a host without
+	// bubblewrap fails here rather than after keygen.
+	runnerArgs, runnerLabel, err := selectMelangeRunner(opts.Runner)
+	if err != nil {
+		return nil, err
+	}
+
 	workDir := opts.WorkDir
 	if workDir == "" {
-		var err error
 		workDir, err = cache.NewBuildWorkDir()
 		if err != nil {
 			return nil, err
@@ -87,10 +94,10 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 		"--arch", platform,
 	}
 
-	if runner := detectMelangeRunner(); runner != "" {
-		args = append(args, "--runner", runner)
-		fmt.Printf("  → Runner: %s (bubblewrap not available)\n", runner)
-	}
+	args = append(args, runnerArgs...)
+	// Printed for every build, but only to the log: the runner must not reach
+	// anything that affects the image digest (threat-model RUN-1, mitigation 4).
+	fmt.Printf("  → Runner: %s\n", runnerLabel)
 
 	if opts.TLS.HasCustomCAs() {
 		pemData, err := tlsutil.LoadCACerts(opts.SourceDir, opts.TLS)
@@ -100,7 +107,10 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 		if len(pemData) > 0 {
 			const bundleName = ".nimbopacks-ca-bundle.pem"
 			hostBundle := filepath.Join(opts.SourceDir, bundleName)
-			if err := os.WriteFile(hostBundle, pemData, 0o644); err != nil {
+			// 0600: other local users must not read it while the build runs
+			// (threat-model TLS-3). The image copies are made 0644 by
+			// tlsutil.ImageCACertInstallStep.
+			if err := os.WriteFile(hostBundle, pemData, 0o600); err != nil {
 				return nil, fmt.Errorf("writing CA bundle into workspace: %w", err)
 			}
 			defer os.Remove(hostBundle)
@@ -158,7 +168,7 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 	if outputDir == "" {
 		outputDir = filepath.Join(workDir, "output")
 	}
-	if err := os.MkdirAll(outputDir, 0o755); err != nil {
+	if err := os.MkdirAll(outputDir, 0o755); err != nil { // #nosec G301 -- holds the image tarball and SBOM: build output, not secrets
 		return nil, fmt.Errorf("creating output dir: %w", err)
 	}
 
@@ -292,20 +302,42 @@ func builtArch(packagesDir string) string {
 	return ""
 }
 
-// detectMelangeRunner returns the --runner value to pass to melange, or "" to
-// use melange's compiled-in default (bubblewrap).
+// lookPath is exec.LookPath; tests replace it to simulate a host without bwrap.
+var lookPath = exec.LookPath
+
+// melangeRunners are the --runner values this backend accepts. The set lives
+// here, not in cmd/: bubblewrap and docker are melange runners, and another
+// backend would have its own set or none (threat-model RUN-1, mitigation 3).
+var melangeRunners = []string{"bubblewrap", "docker"}
+
+// errNoBubblewrap is returned when the default runner is unavailable.
+var errNoBubblewrap = errors.New("bubblewrap (bwrap) not found. Install it (for example `apt install bubblewrap`), " +
+	"or re-run with --runner docker to build inside a Docker container managed by the host's root daemon: " +
+	"that is a weaker isolation boundary, and build.command will run with the daemon's privileges")
+
+// selectMelangeRunner turns the operator's --runner choice into melange
+// arguments and a line for the build log.
 //
-// On systems where bubblewrap is unavailable (e.g. WSL2, rootless containers)
-// we fall back to docker. If neither is found we return "" and let melange
-// produce its own error — it may have other runners configured (lima, kubernetes).
-func detectMelangeRunner() string {
-	if _, err := exec.LookPath("bwrap"); err == nil {
-		return "" // bubblewrap is present; use melange's default
+// Docker is never chosen automatically. It used to be the silent fallback
+// when bwrap was missing, which swapped an unprivileged user-namespace
+// sandbox for a root daemon based on nothing but which binary happened to be
+// on PATH (threat-model RUN-1). Now a missing bwrap is an error unless the
+// operator asks for docker. The choice is a CLI flag only, never a
+// nimpack.yaml field, so a repository cannot pick its own sandbox strength.
+func selectMelangeRunner(requested string) (args []string, label string, err error) {
+	switch requested {
+	case "", "bubblewrap":
+		if _, err := lookPath("bwrap"); err != nil {
+			return nil, "", errNoBubblewrap
+		}
+		// melange's default runner; pass nothing so the default stays in force.
+		return nil, "bubblewrap", nil
+	case "docker":
+		return []string{"--runner", "docker"}, "docker (chosen with --runner; weaker isolation than bubblewrap)", nil
+	default:
+		return nil, "", fmt.Errorf("--runner %q is not supported by the wolfi backend; supported: %s",
+			requested, strings.Join(melangeRunners, ", "))
 	}
-	if _, err := exec.LookPath("docker"); err == nil {
-		return "docker"
-	}
-	return ""
 }
 
 // toolchainPath returns the managed binary path.
@@ -322,7 +354,7 @@ func runTool(ctx context.Context, name string, args ...string) error {
 		name = managed
 	}
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- name is a literal tool name from this file or its managed-toolchain path; args go to execve, not a shell
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
@@ -344,7 +376,7 @@ func writeEnvFile(path string, env map[string]string) error {
 }
 
 func writeYAML(path string, v any) error {
-	f, err := os.Create(path)
+	f, err := os.Create(path) // #nosec G304 -- path is built by this package under the per-build work dir
 	if err != nil {
 		return err
 	}

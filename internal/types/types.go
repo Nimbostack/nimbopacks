@@ -36,23 +36,36 @@ type NimpackConfig struct {
 // These propagate to every layer: melange builds, apko image assembly,
 // the final image's trust store, registry pushes, and toolchain downloads.
 type TLSConfig struct {
-	// CACertPaths are paths to PEM-encoded CA certificate files.
-	// Can be absolute or relative to the project root.
-	// Example: ["certs/corporate-ca.pem", "/etc/ssl/certs/internal-ca.pem"]
+	// CACertPaths are paths to PEM-encoded CA certificate files, relative to
+	// the project root. Each must resolve, symlinks included, to a file
+	// inside the project directory: nimpack.yaml may come from an untrusted
+	// repository and must not be able to read files elsewhere on the build
+	// host (threat-model CFG-1). For a CA bundle outside the project, use
+	// the --ca-cert flag or NIMBOPACKS_CA_CERT.
+	// Example: ["certs/corporate-ca.pem"]
 	CACertPaths []string `yaml:"ca_cert_paths,omitempty" json:"ca_cert_paths,omitempty"`
 
 	// CADirPath is a directory containing PEM CA cert files.
-	// All .pem and .crt files in the directory are loaded.
-	// Example: "/usr/local/share/ca-certificates"
+	// All .pem and .crt files in the directory are loaded. Like
+	// CACertPaths, the directory and every file loaded from it must be
+	// inside the project directory.
+	// Example: "certs"
 	CADirPath string `yaml:"ca_dir_path,omitempty" json:"ca_dir_path,omitempty"`
+
+	// OperatorCACertPaths are CA files named by whoever runs the build, via
+	// --ca-cert or NIMBOPACKS_CA_CERT. They may be anywhere on the host,
+	// which is why they cannot be set from nimpack.yaml.
+	OperatorCACertPaths []string `yaml:"-" json:"-"`
 
 	// InjectIntoImage controls whether custom CAs are added to the
 	// final image's trust store so the running application trusts
 	// the same CAs. Default: true.
 	InjectIntoImage *bool `yaml:"inject_into_image,omitempty" json:"inject_into_image,omitempty"`
 
-	// Insecure disables TLS verification entirely.
-	// USE ONLY FOR DEBUGGING. Never in production.
+	// Insecure is not implemented. Nothing reads it, and config.Validate
+	// rejects insecure: true so that no config relies on a setting that does
+	// nothing (threat-model TLS-1). insecure: false is accepted. The field
+	// stays until the strict-decoding step can remove it.
 	Insecure bool `yaml:"insecure,omitempty" json:"insecure,omitempty"`
 }
 
@@ -67,7 +80,7 @@ func (t TLSConfig) ShouldInjectIntoImage() bool {
 
 // HasCustomCAs returns true if any custom CA config is set.
 func (t TLSConfig) HasCustomCAs() bool {
-	return len(t.CACertPaths) > 0 || t.CADirPath != ""
+	return len(t.CACertPaths) > 0 || t.CADirPath != "" || len(t.OperatorCACertPaths) > 0
 }
 
 type ProjectMeta struct {

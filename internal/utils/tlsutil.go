@@ -5,6 +5,7 @@ package tlsutil
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -15,50 +16,170 @@ import (
 )
 
 // LoadCACerts reads all custom CA certificates from the TLS config
-// and returns a combined PEM bundle.
+// and returns a combined PEM bundle. Every file must hold only PEM
+// CERTIFICATE blocks that parse as X.509; anything else fails the build
+// (see validateCertPEM). Paths from nimpack.yaml must also resolve inside
+// srcDir (see CheckCAPaths); paths the operator passed with --ca-cert may be
+// anywhere.
 func LoadCACerts(srcDir string, cfg types.TLSConfig) ([]byte, error) {
 	var combined []byte
-
-	// Load individual cert files.
-	for _, certPath := range cfg.CACertPaths {
-		resolved := resolvePath(srcDir, certPath)
-		data, err := os.ReadFile(resolved)
+	add := func(name, path string) error {
+		// #nosec G304 -- config paths are contained to srcDir by containedPath; operator paths are the operator's choice. Either way the content is rejected unless it is X.509 certificates.
+		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading CA cert %s: %w", certPath, err)
+			return fmt.Errorf("reading CA cert %s: %w", name, err)
+		}
+		if err := validateCertPEM(data); err != nil {
+			return fmt.Errorf("CA cert %s: %w", name, err)
 		}
 		combined = append(combined, data...)
 		if !strings.HasSuffix(string(data), "\n") {
 			combined = append(combined, '\n')
 		}
+		return nil
 	}
 
-	// Load all certs from a directory.
-	if cfg.CADirPath != "" {
-		resolved := resolvePath(srcDir, cfg.CADirPath)
-		entries, err := os.ReadDir(resolved)
+	// Individual cert files from nimpack.yaml, contained to the project.
+	for _, certPath := range cfg.CACertPaths {
+		resolved, err := containedPath(srcDir, certPath, "tls.ca_cert_paths")
 		if err != nil {
-			return nil, fmt.Errorf("reading CA dir %s: %w", cfg.CADirPath, err)
+			return nil, err
 		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
+		if err := add(certPath, resolved); err != nil {
+			return nil, err
+		}
+	}
+
+	// All certs from a directory named in nimpack.yaml. Each entry is
+	// contained separately: a symlink inside the directory could point out.
+	if cfg.CADirPath != "" {
+		files, err := caDirFiles(srcDir, cfg.CADirPath)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			if err := add(f[0], f[1]); err != nil {
+				return nil, err
 			}
-			name := entry.Name()
-			if !strings.HasSuffix(name, ".pem") && !strings.HasSuffix(name, ".crt") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(resolved, name))
-			if err != nil {
-				return nil, fmt.Errorf("reading CA cert %s: %w", name, err)
-			}
-			combined = append(combined, data...)
-			if !strings.HasSuffix(string(data), "\n") {
-				combined = append(combined, '\n')
-			}
+		}
+	}
+
+	// Files the operator named on the command line.
+	for _, certPath := range cfg.OperatorCACertPaths {
+		if err := add(certPath, resolvePath(srcDir, certPath)); err != nil {
+			return nil, err
 		}
 	}
 
 	return combined, nil
+}
+
+// CheckCAPaths reports the first CA path from nimpack.yaml that does not
+// resolve inside srcDir. config.ValidateProject calls it so that a config
+// reaching outside the project fails at load time, before any build step
+// runs; LoadCACerts applies the same rule again where the files are read.
+func CheckCAPaths(srcDir string, cfg types.TLSConfig) error {
+	for _, certPath := range cfg.CACertPaths {
+		if _, err := containedPath(srcDir, certPath, "tls.ca_cert_paths"); err != nil {
+			return err
+		}
+	}
+	if cfg.CADirPath != "" {
+		if _, err := caDirFiles(srcDir, cfg.CADirPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// caDirFiles returns {name, resolved path} for each .pem or .crt file in
+// dir, after checking that dir and every one of those files resolve inside
+// srcDir.
+func caDirFiles(srcDir, dir string) ([][2]string, error) {
+	resolved, err := containedPath(srcDir, dir, "tls.ca_dir_path")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("reading CA dir %s: %w", dir, err)
+	}
+	var files [][2]string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".pem") && !strings.HasSuffix(name, ".crt") {
+			continue
+		}
+		file, err := containedPath(srcDir, filepath.Join(resolved, name), "tls.ca_dir_path entry")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, [2]string{name, file})
+	}
+	return files, nil
+}
+
+// containedPath resolves path (relative to srcDir, or absolute) with every
+// symlink followed, and returns it only if the result is inside srcDir.
+// nimpack.yaml may come from a repository the operator does not control, and
+// without this a ca_cert_paths entry such as ../../.ssh/id_rsa or
+// ~/.docker/config.json would be read on the build host (threat-model CFG-1,
+// mitigation 1). Content validation (mitigation 2) still applies to
+// whatever this lets through.
+func containedPath(srcDir, path, field string) (string, error) {
+	root, err := filepath.Abs(srcDir)
+	if err != nil {
+		return "", err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return "", fmt.Errorf("resolving project directory: %w", err)
+	}
+	full := path
+	if !filepath.IsAbs(full) {
+		full = filepath.Join(root, full)
+	}
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", field, err)
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s: %q resolves outside the project directory. nimpack.yaml may only name CA files inside the project; "+
+			"for a CA elsewhere on this machine, pass --ca-cert or set NIMBOPACKS_CA_CERT", field, path)
+	}
+	return resolved, nil
+}
+
+// validateCertPEM rejects anything that is not a PEM bundle of X.509
+// certificates. tls.ca_cert_paths comes from nimpack.yaml, which may not be
+// trusted, and the bundle is copied into the image by default. A path that
+// points at an SSH key or a registry credential file must therefore fail the
+// build rather than ship (threat model CFG-1, mitigation 2). Text between
+// PEM blocks is allowed, as in the comment headers of common CA bundles.
+func validateCertPEM(data []byte) error {
+	count := 0
+	for rest := data; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		count++
+		// Name the block type, never its content: the point is not to echo secrets.
+		if block.Type != "CERTIFICATE" {
+			return fmt.Errorf("PEM block %d is %q; only CERTIFICATE blocks are allowed", count, block.Type)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return fmt.Errorf("PEM block %d is not a valid X.509 certificate: %w", count, err)
+		}
+	}
+	if count == 0 {
+		return errors.New("no PEM certificates found")
+	}
+	return nil
 }
 
 // NewTLSConfig creates a *tls.Config that trusts both system CAs
@@ -66,7 +187,8 @@ func LoadCACerts(srcDir string, cfg types.TLSConfig) ([]byte, error) {
 // Used by the toolchain manager, updater, and registry push operations.
 func NewTLSConfig(srcDir string, cfg types.TLSConfig) (*tls.Config, error) {
 	if cfg.Insecure {
-		return &tls.Config{InsecureSkipVerify: true}, nil //nolint:gosec // intentional: user explicitly set tls.insecure = true
+		// #nosec G402 -- unreachable: NewTLSConfig has no callers, and config.Validate rejects tls.insecure: true (threat-model TLS-1).
+		return &tls.Config{InsecureSkipVerify: true}, nil
 	}
 
 	if !cfg.HasCustomCAs() {
@@ -120,11 +242,15 @@ mkdir -p "${{targets.destdir}}/usr/local/share/ca-certificates"
 cp %[1]s "${{targets.destdir}}/usr/local/share/ca-certificates/nimbopacks-custom-ca.crt"
 mkdir -p "${{targets.destdir}}/etc/ssl/certs"
 cp %[1]s "${{targets.destdir}}/etc/ssl/certs/nimbopacks-custom-ca.pem"
+# The host-side bundle is 0600; the image copies must stay world-readable
+# so a non-root workload can still trust them.
+chmod 0644 "${{targets.destdir}}/usr/local/share/ca-certificates/nimbopacks-custom-ca.crt" "${{targets.destdir}}/etc/ssl/certs/nimbopacks-custom-ca.pem"
 `, bundlePath),
 	}
 }
 
-// resolvePath makes a cert path absolute, resolving relative paths against srcDir.
+// resolvePath makes an operator-supplied cert path absolute, resolving a
+// relative one against srcDir. Config paths go through containedPath instead.
 func resolvePath(srcDir, path string) string {
 	if filepath.IsAbs(path) {
 		return path

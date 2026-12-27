@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,9 +15,15 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Nimbostack/nimbopacks/internal/types"
+	tlsutil "github.com/Nimbostack/nimbopacks/internal/utils"
 )
 
 const DefaultFilename = "nimpack.yaml"
+
+// maxConfigBytes caps how much of a nimpack.yaml Load reads. Real configs are
+// a few KiB; the cap keeps a hostile or mistaken path (a log file, a device)
+// from being read whole into memory and parsed (threat-model CFG-4).
+const maxConfigBytes = 1 << 20
 
 // knownBuildOptionKeys are the build.options keys recognized by shipped
 // packs. Unrecognized keys are warned about, not discarded — a pack may add
@@ -50,7 +57,10 @@ func resolveBuildOptions(cfg *types.NimpackConfig) []string {
 	return warnings
 }
 
-// Validate checks that required fields are present in a loaded config.
+// Validate checks a loaded config for errors that do not depend on where the
+// project lives: required fields, the layering rules, and tls.insecure.
+// Builds call ValidateProject, which also checks paths against the project
+// directory.
 func Validate(cfg *types.NimpackConfig) error {
 	if cfg == nil {
 		return errors.New("config is nil")
@@ -64,7 +74,27 @@ func Validate(cfg *types.NimpackConfig) error {
 	if cfg.Build.Pack == "" {
 		return errors.New("build.pack is required")
 	}
+	// TLS-1: nothing reads tls.insecure, so a config that sets it would
+	// believe verification is off while it is still on, and would silently
+	// start skipping verification the day someone wires the field up.
+	// Rejecting it now means no config on disk can depend on it.
+	if cfg.TLS.Insecure {
+		return errors.New("tls.insecure: true is not implemented and must not be relied upon; nimbopacks never disables TLS verification. " +
+			"Remove the key, and use tls.ca_cert_paths or --ca-cert to trust a private CA")
+	}
 	return validateLayering(cfg.Image.Layering)
+}
+
+// ValidateProject runs Validate and then checks the config against the
+// project in srcDir: every tls.ca_cert_paths entry and tls.ca_dir_path must
+// resolve inside it (threat-model CFG-1, mitigation 1). Build and update call
+// it right after Load, before the CLI's own --ca-cert path is merged in,
+// since that path is the operator's and may be anywhere.
+func ValidateProject(srcDir string, cfg *types.NimpackConfig) error {
+	if err := Validate(cfg); err != nil {
+		return err
+	}
+	return tlsutil.CheckCAPaths(srcDir, cfg.TLS)
 }
 
 // validateLayering enforces ADR-0004 A10 and A11 on the image.layering block.
@@ -159,11 +189,32 @@ func strictWarnings(data []byte) []string {
 	return []string{"config does not match the schema: " + msg}
 }
 
+// readCapped reads path, refusing a file over maxConfigBytes rather than
+// truncating it into a different, still-parseable config.
+func readCapped(path string) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- loading the operator-chosen nimpack.yaml is this function's job
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfigBytes {
+		return nil, fmt.Errorf("%s is larger than %d bytes; that is not a nimpack.yaml", path, maxConfigBytes)
+	}
+	return data, nil
+}
+
+// Load reads and parses the nimpack.yaml at path (default: srcDir/nimpack.yaml).
+// It returns nil, nil when the file does not exist. It prints warnings and
+// rejects only invalid layering; callers run ValidateProject on the result.
 func Load(srcDir, path string) (*types.NimpackConfig, error) {
 	if path == "" {
 		path = filepath.Join(srcDir, DefaultFilename)
 	}
-	data, err := os.ReadFile(path)
+	data, err := readCapped(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
