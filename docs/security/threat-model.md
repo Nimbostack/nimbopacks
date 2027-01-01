@@ -73,53 +73,55 @@ is void and the broader lens set must be applied before that change merges.**
 
 ## 2. Trust boundaries
 
+```mermaid
+flowchart TB
+    subgraph tb1 ["TB-1: untrusted input (anyone who can open a PR)"]
+        input["nimpack.yaml, source tree, CA files,<br/>.grype.yaml, community templates, samples"]
+    end
+    subgraph proc ["nimbopacks process: runs with the invoking user's full privileges"]
+        pipeline["pipeline → pack.Plan → BuildPlan → wolfi backend"]
+    end
+    subgraph tb2 ["TB-2: downloads"]
+        cdn["GitHub API and release CDN"]
+    end
+    subgraph tb3 ["TB-3: build sandbox"]
+        sandbox["bubblewrap (user namespace)<br/>or Docker (root daemon)<br/>runs build.command"]
+    end
+    subgraph tb4 ["TB-4: published image"]
+        image["OCI image, SBOM,<br/>cosign signature, Rekor entry"]
+    end
+    subgraph tb5 ["TB-5: GitHub Actions"]
+        fork["Fork PR: read-only token"]
+        tag["Tag push: packages:write,<br/>id-token:write, signs"]
+    end
+    subgraph tb6 ["TB-6: shared build cache"]
+        cache["~/.nimbopacks: one per machine,<br/>shared by every project"]
+    end
+
+    input -->|"parsed and validated<br/>by internal/config"| pipeline
+    cdn -->|"fetch, verify, execute"| pipeline
+    pipeline -->|"runs melange and apko"| sandbox
+    pipeline -->|"writes and pushes"| image
+    image -.->|"registry credentials"| pipeline
+    pipeline <--> cache
+    tag --> image
 ```
- ┌─ TB-1 ──────────────────────────────────────────────────────────────────┐
- │ UNTRUSTED INPUT │
- │ nimpack.yaml · project source tree · referenced CA cert files │
- │ community templates · samples/** (all attacker-controllable via PR) │
- └────────────────────────────┬────────────────────────────────────────────┘
- │ parsed by internal/config (no validation)
- ┌────────────────────────────▼────────────────────────────────────────────┐
- │ NIMBOPACKS PROCESS runs as the invoking user, full user privs │
- │ pipeline → pack.Plan → BuildPlan → backend.wolfi │
- └──────┬──────────────────────┬────────────────────────┬──────────────────┘
- │ TB-2 │ TB-3 │ TB-4
- │ fetch + exec │ exec melange/apko │ write image layers
- ▼ ▼ ▼
- ┌──────────────┐ ┌──────────────────────┐ ┌────────────────────────┐
- │ api.github │ │ BUILD SANDBOX │ │ PUBLISHED OCI IMAGE │
- │.com + │ │ bubblewrap (userns) │ │ + SBOM + cosign sig │
- │ release CDN │ │ OR docker (root!) │ │ + Rekor entry │
- │ (TB-2) │ │ runs build.command │ │ (TB-4) │
- └──────────────┘ └──────────────────────┘ └────────────────────────┘
 
- ┌─ TB-5 ──────────────────────────────────────────────────────────────────┐
- │ GITHUB ACTIONS: fork PR (read-only token) │ tag push (packages:write, │
- │ │ id-token:write → signs) │
- └─────────────────────────────────────────────────────────────────────────┘
-
- ┌─ TB-6 ──────────────────────────────────────────────────────────────────┐
- │ SHARED BUILD CACHE (~/.nimbopacks, internal/cache.CacheDir) │
- │ global per machine, NOT per project — persists across every build of │
- │ every project the invoking user runs; not drawn before this revision │
- └─────────────────────────────────────────────────────────────────────────┘
-```
-
-**TB-1 is the boundary that matters most, and today it is not mediated at all.**
+**TB-1 is the boundary that matters most, and at the reviewed commit it was not mediated at all.**
+(Fixed since: `pipeline.Build` and `update.Check` both call `config.ValidateProject`. The rest of this
+paragraph describes `3f962f6`.)
 `internal/config.Validate` exists (`config.go:18`) and is **never called** — `grep -rn
 "config.Validate"` returns only its definition and its unit test. `internal/pipeline`
 calls `config.Load` (`pipeline.go:29`) and goes straight to `pack.Plan`. Complete
 Mediation is violated by construction: there is no checkpoint between untrusted YAML and
 the build plan.
 
-**TB-4 is drawn as output-only; it is actually bidirectional.** `AssembleImage`
+**TB-4 is bidirectional.** `AssembleImage`
 (`wolfi.go:229`) shells out to `docker push` and inherits ambient Docker credentials from
 the invoking environment — an inbound trust dependency into the NIMBOPACKS PROCESS box
-that the diagram above does not show. CFG-2 is the finding that exploits this crossing
+that an earlier version of this diagram did not show. CFG-2 is the finding that exploits this crossing
 (an attacker-controlled `project.name` plus the victim's ambient credentials), but it is
-filed under Surface 1 even though the boundary it crosses is TB-4. Noted here rather than
-redrawn: cheaper and sufficient for this revision.
+filed under Surface 1 even though the boundary it crosses is TB-4.
 
 **TB-6 is new in this revision.** `cache.CacheDir` (`internal/cache/cache.go:24`)
 resolves to `~/.nimbopacks/cache`; `NewBuildWorkDir` (`:40`) allocates a fresh timestamped
@@ -1576,6 +1578,30 @@ Mitigation A's call site).
 suppression-by-design risk above is unaffected — this only closes the path-handling gap
 around it.
 
+**Status 2027-01-02: fixed,** together with UPD-3, in `internal/update/policy.go`. The same check covers
+`vex-documents` and links.
+
+### UPD-3 — A project's grype policy can overwrite files and replace the CVE database (fixed)
+
+| | |
+|---|---|
+| **Class** | External control of file name or path (CWE-73), untrusted configuration (CWE-15) |
+| **STRIDE** | Tampering, Elevation of privilege |
+| **Severity** | **S4 High** |
+| **Exploitability** | **E5 Trivial** — one line in `.grype.yaml`, run by `nimbopacks update` |
+| **Owner** | Security Engineer |
+
+**Evidence.** grype reads all its settings from one file, and `update` used the project's. Measured on
+2027-01-02 with grype v0.122.0: `file: <path>` in a project's `.grype.yaml` replaced a file outside the
+project with the scan report, and `log.file` emptied another. `db.update-url` would let the project supply
+its own vulnerability database, which was not tried.
+
+**Mitigation.** Only settings that decide which findings count are taken from a policy inside the project.
+They are written to a new file, and grype runs in an empty directory, where it cannot find the original.
+Anything else is ignored with a warning. The operator's own file, outside the project, is used as it is.
+
+**Residual.** The accepted suppression risk above: a project can still hide its own findings.
+
 ### UPD-2 — grype parses files from the application, unsandboxed (ADR-0007, for sign-off)
 
 | | |
@@ -1680,7 +1706,8 @@ authentication can still be reached. The default stays open so that local use wo
 without setup. **Recommendation:** every CI pipeline that builds untrusted PRs sets
 `NIMBOPACKS_SOURCE_HOSTS`. The CI docs will say so.
 **Limit of this control:** it covers the source fetch only. Build commands have network access, so
-an untrusted config can still contact any host the runner can reach. Keep runners that build
+an untrusted config can still contact any host the runner can reach, and services on its `localhost`
+(measured 2027-01-02). Keep runners that build
 untrusted configs off internal networks.
 
 ### SRC-4 — The private-repository token leaks
@@ -1702,7 +1729,8 @@ to that token, so S3/E2. **Also residual:** `nimpack.yaml` chooses which reposit
 host is fetched, so an untrusted config can have any repository the token can read built
 into an image. Use a token that can read only the repositories being built, and do not set
 it for builds of untrusted pull requests. The token is kept from melange, apko and grype by
-RUN-4's allowlist; before that, the build itself could read it.
+RUN-4's allowlist; before that, the build itself could read it. Ctrl-C and SIGTERM also delete the file
+(before 2027-01-02 they left it behind). SIGKILL or a crash still leaves it, in the work directory.
 
 ### SRC-5 — The fetched tree reaches outside itself
 
@@ -1768,7 +1796,7 @@ mismatch, the tag moves before the build fails (S3/E1). The repository still dec
 | 3 — TLS / custom CAs | TLS-1, TLS-2 | TLS-1 | — | **TLS-3** | TLS-2 | — |
 | 4 — Container runner | — | RUN-1 | — | **RUN-4** | — | **RUN-1**, RUN-2, RUN-3 |
 | 5 — GitHub Actions | **CI-1**, CI-2 | **CI-1**, CI-3, CI-4, CI-6 | CI-2, CI-4, CI-7 | CI-5, CI-7 | — | **CI-2** |
-| 6 — `update` / grype | — | **UPD-1** | — | UPD-1 | — | — |
+| 6 — `update` / grype | — | UPD-1, **UPD-3** | — | UPD-1 | UPD-2 | UPD-2, UPD-3 |
 
 Bold = the primary category for that threat. Repudiation is thin across the product
 because a local CLI has no audit log to attack; it appears only where release provenance
@@ -1810,7 +1838,7 @@ that land should be the N that were chosen. One branch and one PR each. Dates as
 | 14 | **CI-3** | Charset-validate sample names; heredoc `$GITHUB_OUTPUT` write | S3·E4 | Security Engineer | 2026-11-22 |
 | 15 | **CI-4** | Add `.github/CODEOWNERS`; **admin: enable required Code Owner review** | S3·E5 | Security Eng + **repository admin** | 2026-11-22 |
 | 16 | **CI-7** | Replace the blanket `fix-state: unknown` rule with per-CVE entries + OpenVEX docs | S3·n/a | Security Engineer | 2026-11-22 |
-| 17 | **UPD-1** | `update.grype_config` containment check, same helper as CFG-1 mitigation 1. Trivial to pair with item 3 (CFG-1) since it is the same mitigation shape and the same `config.Validate` call site | S2·E4 | Security Engineer | 2026-11-22 |
+| 17 | **UPD-1** (done 2027-01-02) | `update.grype_config` containment check, same helper as CFG-1 mitigation 1. Trivial to pair with item 3 (CFG-1) since it is the same mitigation shape and the same `config.Validate` call site | S2·E4 | Security Engineer | 2026-11-22 |
 
 ### P2 — Backlog, scheduled
 

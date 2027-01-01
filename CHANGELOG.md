@@ -63,6 +63,15 @@ while the major version is 0, a change to the configuration surface is a minor b
 
 ### Security
 
+- **A project's grype policy can no longer touch the machine that runs the scan.** `.grype.yaml` and
+  `update.grype_config` could make `update` overwrite any file you can write, or use another vulnerability
+  database. Only settings that choose which findings count are now read from a policy inside the project; the
+  rest are ignored with a warning. Pass a file outside the project with `--grype-config` to use them,
+  or set them as `GRYPE_*` variables, for example `GRYPE_DB_AUTO_UPDATE=false`.
+  `update.grype_config` and `vex-documents` must stay inside the project, and `.grype.toml` is not supported.
+  (UPD-1, UPD-3)
+- **Ctrl-C and SIGTERM clean up.** Stopping a private source fetch left the access token in the build cache.
+  Run `rm -f ~/.nimbopacks/cache/builds/*/source-credential` if you have used one. (SRC-4)
 - **Builds can no longer read the secrets in nimbopacks' environment.** melange, apko and grype inherited all
   of it, and code run by a build could read it from `/proc/1/environ` in the sandbox. They now get only the
   variables they need. Only the registry push still sees the rest. Anything a build read this way, such as a

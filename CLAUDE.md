@@ -166,8 +166,8 @@ Adding a pack/template should **not** require touching `internal/types/`,
   architectures, so each is copied to its own first.
 - **Exit codes:** `0` clean, `1` CVEs at/above threshold, `2` tool/config error.
 - **Monorepo:** each `artifacts:` entry is scanned separately; exit code = worst severity.
-- **Triage:** a project-root `.grype.yaml` is honored natively (grype runs from
-  the source dir). Override location via `--grype-config` /
+- **Triage:** a project-root `.grype.yaml` is honored, but only its triage settings (`policyKeys` in
+  `policy.go`): the rest can write files. grype must never run in the source dir. Override location via `--grype-config` /
   `NIMBOPACKS_GRYPE_CONFIG` / `update.grype_config` (`UpdateConfig.GrypeConfig`).
   Nimbopacks implements no CVE suppression of its own — defer to grype.
 

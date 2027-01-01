@@ -95,8 +95,8 @@ func grypePath() string {
 // GrypeOptions says how to run grype. Relative paths are relative to the
 // current directory.
 type GrypeOptions struct {
-	// Dir is the directory grype runs in, which is where it looks for a
-	// .grype.yaml policy.
+	// Dir is the directory grype runs in. grype reads a .grype.yaml there, so
+	// it must not be the project (see resolvePolicy).
 	Dir string
 	// Config is a policy file to use instead of the one grype finds.
 	Config string

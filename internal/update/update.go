@@ -33,7 +33,7 @@ type CheckOptions struct {
 
 	// GrypeConfig overrides the grype policy file path. Here it is relative to
 	// the current directory; update.grype_config is relative to SourceDir.
-	// Priority: this field > update.grype_config in nimpack.yaml > grype's default discovery (.grype.yaml in project root).
+	// Priority: this field > update.grype_config in nimpack.yaml > .grype.yaml in the project root > the user's own grype configuration.
 	// The NIMBOPACKS_GRYPE_CONFIG env var is resolved by the caller before populating this field.
 	GrypeConfig string
 
@@ -71,14 +71,27 @@ func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) 
 		return nil, fmt.Errorf("config: %w", err)
 	}
 
-	// Resolve grype config path (CLI flag > yaml field > default discovery by grype).
-	grype := GrypeOptions{Dir: opts.SourceDir, Config: opts.GrypeConfig, DBCachePath: opts.DBCachePath}
-	if grype.Config == "" && cfg.Update.GrypeConfig != "" {
-		grype.Config = cfg.Update.GrypeConfig
-		if !filepath.IsAbs(grype.Config) {
-			grype.Config = filepath.Join(opts.SourceDir, grype.Config)
-		}
+	tmpDir, err := os.MkdirTemp("", "nimbopacks-scan-")
+	if err != nil {
+		return nil, err
 	}
+	defer os.RemoveAll(tmpDir)
+
+	// Before the build, so that a bad policy fails early and a build cannot
+	// change it.
+	policy, ignored, err := resolvePolicy(opts.SourceDir, opts.GrypeConfig, cfg.Update.GrypeConfig, tmpDir)
+	if err != nil {
+		return nil, fmt.Errorf("grype policy: %w", err)
+	}
+	if len(ignored) > 0 {
+		fmt.Fprintf(os.Stderr, "warning: ignored in the project's grype policy, which may only choose which findings count: %s\n", strings.Join(ignored, ", "))
+	}
+	// An empty directory: grype would read a configuration from the project.
+	grypeDir := filepath.Join(tmpDir, "cwd")
+	if err := os.Mkdir(grypeDir, 0o700); err != nil {
+		return nil, err
+	}
+	grype := GrypeOptions{Dir: grypeDir, Config: policy, DBCachePath: opts.DBCachePath}
 
 	sboms, images := opts.SBOMPaths, opts.ImagePaths
 	if len(sboms) == 0 && len(images) == 0 {
@@ -91,11 +104,6 @@ func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) 
 		}
 	}
 
-	tmpDir, err := os.MkdirTemp("", "nimbopacks-scan-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmpDir)
 	inputs, err := scanInputs(sboms, images, tmpDir)
 	if err != nil {
 		return nil, err

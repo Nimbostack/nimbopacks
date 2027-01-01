@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	// Packs
 	_ "github.com/Nimbostack/nimbopacks/pkg/packs/dotnet"
@@ -57,18 +59,28 @@ func main() {
 	}
 }
 
+// untilSignal returns a context that Ctrl-C or SIGTERM cancels, so that
+// deferred cleanup runs and removes credentials from the work directory. A
+// second signal kills the process as usual. Commands that prompt must not use
+// it: reading the answer would not stop.
+func untilSignal(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
+}
+
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "nimbopacks",
-		Short: "Reproducible, patchable container images — zero CVE lag",
-		Long: `nimbopacks builds minimal OCI images from source with full reproducibility,
-			automatic SBOMs, and atomic CVE patching.
+		Short: "Minimal container images from source, with SBOMs and CVE scanning",
+		Long: `nimbopacks builds minimal OCI images from source, with automatic SBOMs
+			and CVE scanning.
 
 			Quick start:
 			nimbopacks init go             # scaffold a nimpack.yaml
 			nimbopacks build                   # build the image
 			nimbopacks update --check          # check for CVEs
-			nimbopacks update                  # patch and rebuild
+			nimbopacks update                  # rebuild and report CVEs
 
 			Auto-detect a project:
 			nimbopacks detect .                # see what nimbopacks finds
@@ -379,7 +391,7 @@ Several architectures:
   nimbopacks build --stage packages --arch aarch64 -o stage-aarch64
   nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			srcDir := "."
 			if len(args) > 0 {
 				srcDir = args[0]
@@ -410,7 +422,9 @@ Several architectures:
 				opts.CACertPath = caCertPath
 			}
 
-			_, err = pipeline.Build(context.Background(), opts)
+			ctx, stop := untilSignal(cmd.Context())
+			defer stop()
+			_, err = pipeline.Build(ctx, opts)
 			return err
 		},
 	}
@@ -475,7 +489,7 @@ toolchain lock. A version the lock does not pin for this platform needs its
 digest, taken from the upstream release's checksums file:
 
   nimbopacks toolchain install --melange-version v0.65.0 --melange-sha256 <digest>`,
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			versions := toolchain.ToolVersions{
 				Melange: melangeVersion,
 				Apko:    apkoVersion,
@@ -497,7 +511,7 @@ digest, taken from the upstream release's checksums file:
 				Apko:    apkoSHA256,
 				Grype:   grypeSHA256,
 			}
-			return toolchain.Install(context.Background(), versions, checksums)
+			return toolchain.Install(cmd.Context(), versions, checksums)
 		},
 	}
 	install.Flags().StringVar(&toolVersion, "version", "", "Install this version of melange, apko and grype (default: the pinned versions)")
@@ -524,8 +538,8 @@ digest, taken from the upstream release's checksums file:
 	upgrade := &cobra.Command{
 		Use:   "upgrade",
 		Short: "Install the versions this nimbopacks release pins, if they differ",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return toolchain.Upgrade(context.Background())
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return toolchain.Upgrade(cmd.Context())
 		},
 	}
 
@@ -725,7 +739,9 @@ Cache the grype vulnerability DB in CI:
 			fmt.Println("🌩️  nimbopacks update")
 			fmt.Println()
 
-			report, err := update.Check(context.Background(), opts)
+			ctx, stop := untilSignal(cmd.Context())
+			defer stop()
+			report, err := update.Check(ctx, opts)
 			if err != nil {
 				return err
 			}
