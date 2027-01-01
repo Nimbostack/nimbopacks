@@ -1548,6 +1548,28 @@ Mitigation A's call site).
 suppression-by-design risk above is unaffected — this only closes the path-handling gap
 around it.
 
+### UPD-2 — grype parses files from the application, unsandboxed (ADR-0007, for sign-off)
+
+| | |
+|---|---|
+| **Class** | Parsing attacker-influenced files (CWE-20), resource exhaustion (CWE-400) |
+| **STRIDE** | Elevation of privilege, Denial of service |
+| **Severity** | **S3 Medium** |
+| **Exploitability** | **E2 Hard** — needs a parser bug in grype |
+| **Owner** | Security Engineer |
+
+`update` used to give grype only apko's SBOM. It now also gives it the image, which holds whatever the
+build produced: JARs, binaries and package manifests that an upstream repository or a dependency chose.
+grype runs as the invoking user, outside a sandbox.
+
+**Mitigation.** nimbopacks itself never unpacks the image: it copies files from tar to tar, no archive
+name becomes a path on the host, and the JSON it parses is limited to 1 MiB. The pinned, verified grype
+(TCH-1) is written in Go, so a parser bug is more likely to be a crash or memory exhaustion than code
+execution, and a failed scan exits `2` instead of passing.
+
+**Residual.** A hostile build can make the scan slow or fail. `exclude` paths in `.grype.yaml` now hide
+files from the image scan, which is the same accepted risk as `ignore` rules above.
+
 ---
 
 ## 9A. Surface 7 — Upstream source fetch and the registry push path (draft)

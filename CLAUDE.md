@@ -62,7 +62,7 @@ is `internal/`.
 - **apko-native layering:** Multi-layer images use apko's `layering` config
   (`strategy: origin`, `budget: N`). No custom layering logic.
 - **CVE scanning via grype:** managed by the toolchain. `update --check` builds,
-  scans the apko SBOM, and exits non-zero on CVEs at/above `--fail-on`. Plain
+  scans the apko SBOM and the image, and exits non-zero on CVEs at/above `--fail-on`. Plain
   `update` is non-blocking. See `internal/update/`.
 - **Upstream source and multi-arch:** `source.git` builds a pinned commit; packs still only
   see a directory. TLS, grype and overlay paths resolve against the project directory,
@@ -147,7 +147,7 @@ Adding a pack/template should **not** require touching `internal/types/`,
 
 - **melange** — builds APKs from source.
 - **apko** — assembles OCI images + SBOMs from APKs.
-- **grype** (`anchore/grype`) — scans apko SBOMs for CVEs.
+- **grype** (`anchore/grype`) — scans apko SBOMs and image tarballs for CVEs.
 - **Wolfi** — package ecosystem (`https://packages.wolfi.dev/os`).
 - apko layering uses the `origin` strategy (v0.27.0+):
   https://github.com/chainguard-dev/apko/blob/main/docs/layering.md
@@ -155,12 +155,15 @@ Adding a pack/template should **not** require touching `internal/types/`,
 ## CVE Scanning (`nimbopacks update`)
 
 `internal/update/`: `update.go` (orchestration), `grype.go` (subprocess + JSON),
-`format.go` (text/table/json/sarif). Run `nimbopacks update --help` for the full
-flag/env-var list. Non-obvious behavior:
+`image.go` (splits a multi-arch tarball), `format.go` (text/table/json/sarif). Run
+`nimbopacks update --help` for the full flag/env-var list. Non-obvious behavior:
 
-- **`--check` vs plain `update`:** both build → locate SBOM → `grype sbom:<path>` →
+- **`--check` vs plain `update`:** both build → scan each arch's SBOM and image →
   format. `--check` exits non-zero on CVEs at/above `--fail-on` (default `high`);
   plain `update` always exits 0.
+- **Both scans are needed** ([ADR-0007](docs/adr/0007-scan-the-built-image.md)): the SBOM lists no
+  application libraries, and grype misses glibc in an image. grype cannot read a tarball with two
+  architectures, so each is copied to its own first.
 - **Exit codes:** `0` clean, `1` CVEs at/above threshold, `2` tool/config error.
 - **Monorepo:** each `artifacts:` entry is scanned separately; exit code = worst severity.
 - **Triage:** a project-root `.grype.yaml` is honored natively (grype runs from

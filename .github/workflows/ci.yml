@@ -85,6 +85,40 @@ jobs:
       - name: Build binary
         run: go build ./...
 
+  # Runs the real gate on an image with a known CVE that only an image scan can
+  # find (ADR-0007). It fails if grype stops reading our tarballs.
+  cve-gate:
+    name: CVE gate
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # audit-mode only; see the comment in the lint job above.
+      - uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26.12'
+          cache: true
+      - name: Enable rootless bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Install the pinned toolchain
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          go build -o bin/nimbopacks ./cmd/nimbopacks
+          ./bin/nimbopacks toolchain install
+      - name: The gate must fail on the vulnerable image
+        run: ./internal/update/testdata/check-gate.sh ./bin/nimbopacks
+
   # Secret scan over the full commit history, not just the diff. A secret
   # removed in a later commit is still published the moment the repo is
   # public, so the working tree being clean proves nothing.

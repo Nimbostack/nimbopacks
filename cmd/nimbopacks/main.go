@@ -642,6 +642,7 @@ func updateCmd() *cobra.Command {
 		failOn      string
 		format      string
 		sbomPaths   []string
+		imagePaths  []string
 		outputPath  string
 		grypeConfig string
 		cfgFile     string
@@ -655,15 +656,16 @@ func updateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update [source-dir]",
 		Short: "Scan for CVEs and report remediation steps",
-		Long: `Builds the image, then scans the apko-generated SBOM for CVEs using grype.
+		Long: `Builds the image, then scans it for CVEs with grype: the SBOM for system
+packages, and the image itself for the libraries inside the application.
 
 Check mode (for CI):
   nimbopacks update --check                    # exit 1 if CVEs found at HIGH or above
   nimbopacks update --check --fail-on critical
   nimbopacks update --check --format sarif -o results.sarif
 
-Scan an existing SBOM (skip rebuild):
-  nimbopacks update --check --sbom ./output/sbom.json
+Scan an existing build (skip rebuild). Pass both files; each finds what the other misses:
+  nimbopacks update --check --image ./output/image.tar --sbom ./output/sbom-x86_64.spdx.json
 
 Interactive mode (non-blocking, prints remediation):
   nimbopacks update
@@ -705,6 +707,7 @@ Cache the grype vulnerability DB in CI:
 				SourceDir:   srcDir,
 				ConfigPath:  cfgFile,
 				SBOMPaths:   sbomPaths,
+				ImagePaths:  imagePaths,
 				GrypeConfig: grypeConfig,
 				DBCachePath: dbCachePath,
 				BackendName: backendName,
@@ -712,7 +715,7 @@ Cache the grype vulnerability DB in CI:
 				Archs:       archs,
 			}
 			// Only a build fetches source.
-			if len(sbomPaths) == 0 {
+			if len(sbomPaths) == 0 && len(imagePaths) == 0 {
 				var err error
 				if opts.Source, err = sourcePolicy(fetchSandbox); err != nil {
 					return err
@@ -768,6 +771,7 @@ Cache the grype vulnerability DB in CI:
 	cmd.Flags().StringVar(&failOn, "fail-on", "high", "Severity threshold for --check: critical, high, medium, low, none")
 	cmd.Flags().StringVar(&format, "format", "text", "Output format: text, table, json, sarif")
 	cmd.Flags().StringArrayVar(&sbomPaths, "sbom", nil, "Scan an existing SBOM instead of building; repeat for each architecture")
+	cmd.Flags().StringArrayVar(&imagePaths, "image", nil, "Scan an existing image tarball, every architecture in it, instead of building")
 	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "Write report to file (default: stdout)")
 	cmd.Flags().StringVar(&grypeConfig, "grype-config", "", "Path to grype policy file (.grype.yaml)")
 	cmd.Flags().StringVarP(&cfgFile, "config", "c", "", "Path to nimpack.yaml")

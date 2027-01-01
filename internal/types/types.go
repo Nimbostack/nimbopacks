@@ -440,17 +440,24 @@ type ApkoGroup struct {
 // ============================================================================
 
 type PackageUpdate struct {
-	Package        string    `json:"package"`
-	CurrentVersion string    `json:"current_version"`
-	LatestVersion  string    `json:"latest_version"`
-	CVEs           []string  `json:"cves,omitempty"`
-	Severity       string    `json:"severity,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Package string `json:"package"`
+	// Type is grype's package type, such as apk, go-module or java-archive.
+	Type           string `json:"type,omitempty"`
+	CurrentVersion string `json:"current_version"`
+	// LatestVersion is set only when every CVE is fixed by the same single
+	// version. Fixes has the details.
+	LatestVersion string   `json:"latest_version"`
+	CVEs          []string `json:"cves,omitempty"`
+	// Fixes maps a CVE to the versions that fix it, one per release line. A
+	// CVE without a known fix is absent.
+	Fixes     map[string][]string `json:"fixes,omitempty"`
+	Severity  string              `json:"severity,omitempty"`
+	UpdatedAt time.Time           `json:"updated_at"`
 	// Pinned is true when this package version appears in update.pinned.
 	// A rebuild will NOT fix this CVE unless the pin is removed or bumped.
 	Pinned bool `json:"pinned,omitempty"`
 	// Archs names the architectures this finding applies to. It is empty when
-	// only one SBOM was scanned.
+	// only one architecture was scanned.
 	Archs []string `json:"archs,omitempty"`
 }
 

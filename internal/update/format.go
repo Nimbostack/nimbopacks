@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -46,9 +47,17 @@ func formatText(r *types.UpdateReport, w io.Writer) error {
 		if len(p.Archs) > 0 {
 			archs = "  (" + strings.Join(p.Archs, ", ") + ")"
 		}
-		fmt.Fprintf(w, "  %s@%s  [%s]%s%s\n", p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), pinned, archs)
+		kind := ""
+		if p.Type != "" {
+			kind = "  " + p.Type
+		}
+		fmt.Fprintf(w, "  %s@%s  [%s]%s%s%s\n", p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), kind, pinned, archs)
 		for _, cve := range p.CVEs {
-			fmt.Fprintf(w, "    → %s\n", cve)
+			fix := ""
+			if p.LatestVersion == "" && len(p.Fixes[cve]) > 0 {
+				fix = "  (fixed in " + strings.Join(p.Fixes[cve], ", ") + ")"
+			}
+			fmt.Fprintf(w, "    → %s%s\n", cve, fix)
 		}
 		if p.LatestVersion != "" && p.LatestVersion != p.CurrentVersion {
 			fmt.Fprintf(w, "    Fix available: %s\n", p.LatestVersion)
@@ -56,8 +65,15 @@ func formatText(r *types.UpdateReport, w io.Writer) error {
 	}
 
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Run `nimbopacks build` to rebuild with the latest Wolfi packages.")
-	fmt.Fprintln(w, "Wolfi packages are updated continuously — a rebuild applies all patches.")
+	isSystem := func(p types.PackageUpdate) bool { return isSystemPackage(p.Type) }
+	if slices.ContainsFunc(r.Packages, isSystem) {
+		fmt.Fprintln(w, "Run `nimbopacks build` to rebuild with the latest Wolfi packages.")
+		fmt.Fprintln(w, "Wolfi packages are updated continuously — a rebuild applies the patches they have released.")
+	}
+	if slices.ContainsFunc(r.Packages, func(p types.PackageUpdate) bool { return !isSystem(p) }) {
+		fmt.Fprintln(w, "Libraries inside the application are not fixed by a rebuild: update them in its dependencies,")
+		fmt.Fprintln(w, "or move source.git.commit to an upstream commit that has.")
+	}
 	return nil
 }
 
@@ -71,23 +87,30 @@ func formatTable(r *types.UpdateReport, w io.Writer) error {
 
 	// The ARCH column appears only when several architectures were scanned.
 	multiArch := len(r.Packages[0].Archs) > 0
-	header := "PACKAGE\tVERSION\tSEVERITY\tCVE\tFIX AVAILABLE\tPINNED"
+	header := "PACKAGE\tVERSION\tTYPE\tSEVERITY\tCVE\tFIX AVAILABLE\tPINNED"
 	if multiArch {
 		header += "\tARCH"
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, header)
 	for _, p := range r.Packages {
-		fix := p.LatestVersion
+		fix := strings.Join(fixVersions(p), ", ")
+		if fix == "" {
+			fix = p.LatestVersion
+		}
 		if fix == "" || fix == p.CurrentVersion {
 			fix = "-"
+		}
+		kind := p.Type
+		if kind == "" {
+			kind = "-"
 		}
 		cves := strings.Join(p.CVEs, ", ")
 		pinned := "-"
 		if p.Pinned {
 			pinned = "yes"
 		}
-		row := []string{p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), cves, fix, pinned}
+		row := []string{p.Package, p.CurrentVersion, kind, strings.ToUpper(p.Severity), cves, fix, pinned}
 		if multiArch {
 			row = append(row, strings.Join(p.Archs, ", "))
 		}
@@ -114,6 +137,17 @@ func sarifLevel(severity string) string {
 	}
 }
 
+// advisoryURL links to the database that issued the ID. NVD has only CVEs.
+func advisoryURL(id string) string {
+	switch {
+	case strings.HasPrefix(id, "GHSA-"):
+		return "https://github.com/advisories/" + id
+	case strings.HasPrefix(id, "GO-"):
+		return "https://pkg.go.dev/vuln/" + id
+	}
+	return "https://nvd.nist.gov/vuln/detail/" + id
+}
+
 func formatSARIF(r *types.UpdateReport, w io.Writer) error {
 	type sarifMessage struct {
 		Text string `json:"text"`
@@ -125,7 +159,8 @@ func formatSARIF(r *types.UpdateReport, w io.Writer) error {
 		Severity string `json:"severity"`
 	}
 	type sarifResultProperties struct {
-		Pinned bool `json:"pinned"`
+		Pinned      bool   `json:"pinned"`
+		PackageType string `json:"packageType,omitempty"`
 	}
 	type sarifRule struct {
 		ID               string              `json:"id"`
@@ -183,11 +218,14 @@ func formatSARIF(r *types.UpdateReport, w io.Writer) error {
 				rules = append(rules, sarifRule{
 					ID:               cve,
 					ShortDescription: sarifShortDesc{Text: fmt.Sprintf("%s in %s", cve, p.Package)},
-					HelpURI:          "https://nvd.nist.gov/vuln/detail/" + cve,
+					HelpURI:          advisoryURL(cve),
 					Properties:       sarifRuleProperties{Severity: p.Severity},
 				})
 			}
 			msg := fmt.Sprintf("%s@%s: %s (%s)", p.Package, p.CurrentVersion, cve, p.Severity)
+			if fixes := p.Fixes[cve]; len(fixes) > 0 {
+				msg += ", fixed in " + strings.Join(fixes, ", ")
+			}
 			if p.Pinned {
 				msg += " [pinned]"
 			}
@@ -204,7 +242,7 @@ func formatSARIF(r *types.UpdateReport, w io.Writer) error {
 						Region:           sarifRegion{StartLine: 1},
 					},
 				}},
-				Properties: sarifResultProperties{Pinned: p.Pinned},
+				Properties: sarifResultProperties{Pinned: p.Pinned, PackageType: p.Type},
 			})
 		}
 	}

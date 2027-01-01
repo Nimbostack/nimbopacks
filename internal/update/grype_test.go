@@ -10,7 +10,7 @@ func TestRunGrype_ParsesSBOMMatches(t *testing.T) {
 	old := execGrype
 	defer func() { execGrype = old }()
 
-	execGrype = func(_ context.Context, _ []string, _ []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, _, _ []string) ([]byte, error) {
 		return []byte(`{
 			"matches": [
 				{
@@ -26,7 +26,7 @@ func TestRunGrype_ParsesSBOMMatches(t *testing.T) {
 		}`), nil
 	}
 
-	matches, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/fake/sbom.json"}, "", "")
+	matches, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/fake/sbom.json"}, GrypeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,22 +48,22 @@ func TestRunGrype_ParsesSBOMMatches(t *testing.T) {
 	}
 }
 
-func TestRunGrype_OCIArchiveInput(t *testing.T) {
+func TestRunGrype_DockerArchiveInput(t *testing.T) {
 	old := execGrype
 	defer func() { execGrype = old }()
 
 	var capturedArgs []string
-	execGrype = func(_ context.Context, args []string, _ []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		capturedArgs = args
 		return []byte(`{"matches":[]}`), nil
 	}
 
-	_, err := RunGrype(t.Context(), ScanInput{Type: ScanOCIArchive, Path: "/fake/image.tar"}, "", "")
+	_, err := RunGrype(t.Context(), ScanInput{Type: ScanDockerArchive, Path: "/fake/image.tar"}, GrypeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(capturedArgs) == 0 || capturedArgs[0] != "oci-archive:/fake/image.tar" {
+	if len(capturedArgs) == 0 || capturedArgs[0] != "docker-archive:/fake/image.tar" {
 		t.Errorf("args[0]: got %v", capturedArgs)
 	}
 }
@@ -73,12 +73,12 @@ func TestRunGrype_GrypeConfigPassedThrough(t *testing.T) {
 	defer func() { execGrype = old }()
 
 	var capturedArgs []string
-	execGrype = func(_ context.Context, args []string, _ []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		capturedArgs = args
 		return []byte(`{"matches":[]}`), nil
 	}
 
-	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, "/project/.grype.yaml", "")
+	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, GrypeOptions{Config: "/project/.grype.yaml"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,12 +99,12 @@ func TestRunGrype_DBCacheEnvSet(t *testing.T) {
 	defer func() { execGrype = old }()
 
 	var capturedEnv []string
-	execGrype = func(_ context.Context, _ []string, env []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, _, env []string) ([]byte, error) {
 		capturedEnv = env
 		return []byte(`{"matches":[]}`), nil
 	}
 
-	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, "", "/ci/grype-cache")
+	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, GrypeOptions{DBCachePath: "/ci/grype-cache"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,11 +124,11 @@ func TestRunGrype_EmptyOutput_ReturnsError(t *testing.T) {
 	old := execGrype
 	defer func() { execGrype = old }()
 
-	execGrype = func(_ context.Context, _ []string, _ []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, _, _ []string) ([]byte, error) {
 		return []byte{}, fmt.Errorf("grype: exit status 2")
 	}
 
-	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, "", "")
+	_, err := RunGrype(t.Context(), ScanInput{Type: ScanSBOM, Path: "/sbom.json"}, GrypeOptions{})
 	if err == nil {
 		t.Error("expected error when grype output is empty")
 	}

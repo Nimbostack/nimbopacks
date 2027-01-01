@@ -19,7 +19,7 @@ func scan(t *testing.T, results map[string]string, order ...string) (text string
 	t.Helper()
 	orig := execGrype
 	t.Cleanup(func() { execGrype = orig })
-	execGrype = func(_ context.Context, args, _ []string) ([]byte, error) {
+	execGrype = func(_ context.Context, _ string, args, _ []string) ([]byte, error) {
 		return []byte(results[filepath.Base(strings.TrimPrefix(args[0], "sbom:"))]), nil
 	}
 	dir := t.TempDir()

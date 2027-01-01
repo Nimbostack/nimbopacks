@@ -203,9 +203,13 @@ artifacts:
 
 ## CVE Scanning
 
-`nimbopacks update` scans the build's SBOM with [grype](https://github.com/anchore/grype).
-Remediation is a rebuild — Wolfi ships patches continuously, so `nimbopacks build`
-pulls the latest fixed packages.
+`nimbopacks update` scans the build with [grype](https://github.com/anchore/grype): the SBOM for
+system packages, and the image for the libraries inside your application. System packages are
+fixed by a rebuild, because Wolfi ships patches continuously. Libraries are fixed by updating
+your application's dependencies.
+
+"No CVEs found" means grype recognized no vulnerable package. Statically linked C code and
+JavaScript bundled into one file carry no package information, so they cannot be checked.
 
 ```bash
 # Scan and print findings (non-blocking, always exits 0)
@@ -221,8 +225,9 @@ nimbopacks update --check --fail-on critical
 # SARIF for GitHub Code Scanning
 nimbopacks update --check --format sarif -o results.sarif
 
-# Scan an existing SBOM without rebuilding
-nimbopacks update --check --sbom ./output/sbom-x86_64.spdx.json
+# Scan an existing build. Pass both: each finds what the other misses.
+# For a multi-architecture image, repeat --sbom for each one.
+nimbopacks update --check --image ./output/image.tar --sbom ./output/sbom-x86_64.spdx.json
 
 # Triage false positives with a grype policy (.grype.yaml in the project root is
 # auto-detected; --grype-config points at a non-default location)

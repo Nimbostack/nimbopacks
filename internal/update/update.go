@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,10 +26,13 @@ type CheckOptions struct {
 	// ConfigPath overrides the default nimpack.yaml path.
 	ConfigPath string
 
-	// SBOMPaths, if set, skips the build step and scans these SBOMs directly.
-	SBOMPaths []string
+	// SBOMPaths and ImagePaths, if either is set, skip the build step and are
+	// scanned directly.
+	SBOMPaths  []string
+	ImagePaths []string
 
-	// GrypeConfig overrides the grype policy file path.
+	// GrypeConfig overrides the grype policy file path. Here it is relative to
+	// the current directory; update.grype_config is relative to SourceDir.
 	// Priority: this field > update.grype_config in nimpack.yaml > grype's default discovery (.grype.yaml in project root).
 	// The NIMBOPACKS_GRYPE_CONFIG env var is resolved by the caller before populating this field.
 	GrypeConfig string
@@ -47,8 +52,12 @@ type CheckOptions struct {
 }
 
 // Check runs a CVE scan and returns a structured report.
-// If opts.SBOMPath is set, the build step is skipped.
-// Otherwise, the image is built first and the resulting SBOM or OCI tarball is scanned.
+// Unless opts names SBOMs or images to scan, the image is built first.
+//
+// Both the SBOM and the image itself are scanned, because neither covers the
+// other (ADR-0007): apko's SBOM lists only APK packages, not the libraries
+// inside the application, and grype does not recognize Wolfi's glibc in an
+// image, where it lacks the CPE that the SBOM declares.
 func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) {
 	// Load nimpack.yaml to get pinned packages and grype config.
 	cfg, err := config.Load(opts.SourceDir, opts.ConfigPath)
@@ -63,40 +72,113 @@ func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) 
 	}
 
 	// Resolve grype config path (CLI flag > yaml field > default discovery by grype).
-	grypeConfig := opts.GrypeConfig
-	if grypeConfig == "" {
-		grypeConfig = cfg.Update.GrypeConfig
+	grype := GrypeOptions{Dir: opts.SourceDir, Config: opts.GrypeConfig, DBCachePath: opts.DBCachePath}
+	if grype.Config == "" && cfg.Update.GrypeConfig != "" {
+		grype.Config = cfg.Update.GrypeConfig
+		if !filepath.IsAbs(grype.Config) {
+			grype.Config = filepath.Join(opts.SourceDir, grype.Config)
+		}
 	}
 
-	// Resolve scan inputs: one per architecture.
-	var inputs []ScanInput
-	if len(opts.SBOMPaths) > 0 {
-		for _, path := range opts.SBOMPaths {
-			inputs = append(inputs, ScanInput{Type: ScanSBOM, Path: path, Arch: sbomLabel(path)})
-		}
-	} else {
+	sboms, images := opts.SBOMPaths, opts.ImagePaths
+	if len(sboms) == 0 && len(images) == 0 {
 		imgResult, err := buildForScan(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
-		inputs, err = resolveScanInputs(imgResult)
-		if err != nil {
+		if sboms, images, err = artifacts(imgResult); err != nil {
 			return nil, err
 		}
 	}
 
-	// Run grype.
-	reports := make([]*types.UpdateReport, 0, len(inputs))
-	labels := make([]string, 0, len(inputs))
+	tmpDir, err := os.MkdirTemp("", "nimbopacks-scan-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+	inputs, err := scanInputs(sboms, images, tmpDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range coverageWarnings(inputs) {
+		fmt.Fprintln(os.Stderr, "warning: "+w)
+	}
+
+	// Any failed scan fails the command: the others must not pass for a whole.
+	var labels []string
+	matches := map[string][]GrypeMatch{}
 	for _, input := range inputs {
-		matches, err := RunGrype(ctx, input, grypeConfig, opts.DBCachePath)
+		found, err := RunGrype(ctx, input, grype)
 		if err != nil {
 			return nil, fmt.Errorf("grype scan of %s: %w", input.Path, err)
 		}
-		reports = append(reports, buildReport(matches, cfg.Update.Pinned))
-		labels = append(labels, input.Arch)
+		if _, seen := matches[input.Arch]; !seen {
+			labels = append(labels, input.Arch)
+		}
+		matches[input.Arch] = append(matches[input.Arch], found...)
+	}
+	reports := make([]*types.UpdateReport, 0, len(labels))
+	for _, l := range labels {
+		reports = append(reports, buildReport(matches[l], cfg.Update.Pinned))
 	}
 	return mergeReports(reports, labels), nil
+}
+
+// scanInputs lists what grype scans: the SBOMs, then every architecture of
+// every image.
+func scanInputs(sboms, images []string, tmpDir string) ([]ScanInput, error) {
+	var inputs []ScanInput
+	for _, path := range sboms {
+		inputs = append(inputs, ScanInput{Type: ScanSBOM, Path: path, Arch: sbomLabel(path)})
+	}
+	for i, path := range images {
+		dir := filepath.Join(tmpDir, strconv.Itoa(i))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return nil, err
+		}
+		split, err := splitImage(path, dir)
+		if err != nil {
+			return nil, fmt.Errorf("reading image %s: %w", path, err)
+		}
+		inputs = append(inputs, split...)
+	}
+	return inputs, nil
+}
+
+// coverageWarnings says what a partial set of inputs leaves unscanned.
+func coverageWarnings(inputs []ScanInput) []string {
+	sboms, images := map[string]bool{}, map[string]bool{}
+	named := true // whether every SBOM's file name says which arch it is for
+	for _, in := range inputs {
+		if in.Type == ScanSBOM {
+			sboms[in.Arch] = true
+			named = named && slices.Contains(types.Archs, in.Arch)
+		} else {
+			images[in.Arch] = true
+		}
+	}
+	const (
+		noImage = "libraries inside the application are not scanned; add --image <image.tar>"
+		noSBOM  = "some system packages, such as glibc, are not scanned; add --sbom <sbom-<arch>.spdx.json>"
+	)
+	switch {
+	case len(images) == 0:
+		return []string{noImage}
+	case len(sboms) == 0:
+		return []string{noSBOM}
+	case !named:
+		return nil
+	}
+	var warnings []string
+	for _, arch := range types.Archs {
+		switch {
+		case sboms[arch] && !images[arch]:
+			warnings = append(warnings, arch+": "+noImage)
+		case images[arch] && !sboms[arch]:
+			warnings = append(warnings, arch+": "+noSBOM)
+		}
+	}
+	return warnings
 }
 
 // sbomLabel names an SBOM given with --sbom: the arch in apko's
@@ -126,7 +208,10 @@ func mergeReports(reports []*types.UpdateReport, labels []string) *types.UpdateR
 		merged.HasHigh = merged.HasHigh || r.HasHigh
 		for _, p := range r.Packages {
 			cves := slices.Sorted(slices.Values(p.CVEs))
-			key := strings.Join(append([]string{p.Package, p.CurrentVersion, p.LatestVersion, p.Severity}, cves...), "\x00")
+			for i, c := range cves {
+				cves[i] = c + "=" + strings.Join(p.Fixes[c], ",")
+			}
+			key := strings.Join(append([]string{p.Type, p.Package, p.CurrentVersion, p.Severity}, cves...), "\x00")
 			if at, ok := byFinding[key]; ok {
 				merged.Packages[at].Archs = append(merged.Packages[at].Archs, labels[i])
 				continue
@@ -157,29 +242,24 @@ func buildForScan(ctx context.Context, opts CheckOptions) (*backend.ImageResult,
 	return imgResult, nil
 }
 
-// resolveScanInputs picks the grype inputs from the build result: every
-// architecture's SBOM when the backend produced them, else the OCI archive.
-func resolveScanInputs(img *backend.ImageResult) ([]ScanInput, error) {
-	var inputs []ScanInput
+// artifacts returns the files of a build to scan.
+func artifacts(img *backend.ImageResult) (sboms, images []string, err error) {
 	for _, s := range img.SBOMs {
-		inputs = append(inputs, ScanInput{Type: ScanSBOM, Path: s.Path, Arch: s.Arch})
+		sboms = append(sboms, s.Path)
 	}
-	if len(inputs) > 0 {
-		return inputs, nil
+	if len(sboms) == 0 && img.SBOMPath != "" { // A backend that predates SBOMs.
+		sboms = []string{img.SBOMPath}
 	}
-	if img.SBOMPath != "" { // A backend that predates SBOMs.
-		return []ScanInput{{Type: ScanSBOM, Path: img.SBOMPath}}, nil
+	if img.TarballPath == "" {
+		return nil, nil, errors.New("the build returned no image tarball to scan")
 	}
-	if img.TarballPath != "" {
-		return []ScanInput{{Type: ScanOCIArchive, Path: img.TarballPath}}, nil
-	}
-	return nil, errors.New("no scannable artifact from build: neither SBOM nor OCI tarball found in build result")
+	return sboms, []string{img.TarballPath}, nil
 }
 
 // buildReport groups grype matches by package and produces an UpdateReport.
 // Matches for the same package+version are merged; the worst severity wins.
 func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
-	type key struct{ name, version string }
+	type key struct{ typ, name, version string }
 	grouped := map[key]*types.PackageUpdate{}
 	// Track CVE IDs already recorded per package — grype can emit the same
 	// match more than once when a package appears multiple times in the SBOM.
@@ -187,19 +267,19 @@ func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
 	var order []key
 
 	for _, m := range matches {
-		k := key{m.Artifact.Name, m.Artifact.Version}
+		if isSystemPackage(m.Artifact.Type) {
+			// The two scans can disagree on the type of the same package.
+			m.Artifact.Type = "apk"
+		}
+		k := key{m.Artifact.Type, m.Artifact.Name, m.Artifact.Version}
 		p, exists := grouped[k]
 		if !exists {
-			fix := ""
-			if len(m.Vulnerability.Fix.Versions) > 0 {
-				fix = m.Vulnerability.Fix.Versions[0]
-			}
 			p = &types.PackageUpdate{
 				Package:        m.Artifact.Name,
+				Type:           m.Artifact.Type,
 				CurrentVersion: m.Artifact.Version,
-				LatestVersion:  fix,
 				UpdatedAt:      time.Now(),
-				Pinned:         isPinned(m.Artifact.Name, m.Artifact.Version, pinned),
+				Pinned:         isSystemPackage(m.Artifact.Type) && isPinned(m.Artifact.Name, m.Artifact.Version, pinned),
 			}
 			grouped[k] = p
 			seenCVE[k] = map[string]bool{}
@@ -208,6 +288,14 @@ func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
 		if !seenCVE[k][m.Vulnerability.ID] {
 			seenCVE[k][m.Vulnerability.ID] = true
 			p.CVEs = append(p.CVEs, m.Vulnerability.ID)
+		}
+		for _, v := range m.Vulnerability.Fix.Versions {
+			if p.Fixes == nil {
+				p.Fixes = map[string][]string{}
+			}
+			if !slices.Contains(p.Fixes[m.Vulnerability.ID], v) {
+				p.Fixes[m.Vulnerability.ID] = append(p.Fixes[m.Vulnerability.ID], v)
+			}
 		}
 		if severityRank(m.Vulnerability.Severity) > severityRank(p.Severity) {
 			p.Severity = m.Vulnerability.Severity
@@ -219,6 +307,7 @@ func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
 	}
 	for _, k := range order {
 		pkg := *grouped[k]
+		pkg.LatestVersion = commonFix(pkg)
 		report.Packages = append(report.Packages, pkg)
 		switch strings.ToLower(pkg.Severity) {
 		case "critical":
@@ -231,6 +320,36 @@ func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
 
 	report.Summary = summarize(report.Packages)
 	return report
+}
+
+// commonFix returns the version that fixes every CVE of p, if there is exactly
+// one candidate. Otherwise picking one could name the wrong release line.
+func commonFix(p types.PackageUpdate) string {
+	versions := fixVersions(p)
+	if len(versions) != 1 || len(p.Fixes) != len(p.CVEs) {
+		return ""
+	}
+	return versions[0]
+}
+
+// fixVersions lists each version that fixes some CVE of p once, in order.
+func fixVersions(p types.PackageUpdate) []string {
+	var versions []string
+	for _, cve := range p.CVEs {
+		for _, v := range p.Fixes[cve] {
+			if !slices.Contains(versions, v) {
+				versions = append(versions, v)
+			}
+		}
+	}
+	return versions
+}
+
+// isSystemPackage reports whether a package comes from Wolfi, so that a
+// rebuild can fix it. grype gives no type to some of the upstream projects
+// that apko's SBOM lists beside its APKs, such as zlib.
+func isSystemPackage(grypeType string) bool {
+	return grypeType == "apk" || grypeType == ""
 }
 
 func summarize(pkgs []types.PackageUpdate) string {

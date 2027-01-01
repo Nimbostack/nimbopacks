@@ -36,8 +36,18 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **The default architecture is this machine's own**, instead of always x86_64. On an arm64 host, pass
   `--arch x86_64` for the old result.
 
+- **`update` also scans the image, so builds that passed `--check` may now fail.** apko's SBOM does not list
+  the libraries inside an application, so a vulnerable Go module, JAR, npm package or Python wheel used to
+  pass as "No CVEs found". (ADR-0007)
+- **JSON report:** `latest_version` is set only when one version fixes every CVE of a package. The new `fixes`
+  field has the fix versions of each CVE, and `type` the kind of package. The table format has a new TYPE
+  column. (ADR-0007)
+- **A project's `.grype.yaml` is used wherever `update` is run from**, and `update.grype_config` is relative
+  to the project. Before, `nimbopacks update <dir>` ignored the first and could not find the second.
+
 ### Added
 
+- `update --image <image.tar>` scans an existing image; pass it together with `--sbom`. (ADR-0007)
 - **Build a pinned upstream commit.** `source.git` in `nimpack.yaml` names a repository and commit to build
   instead of the project directory; `source.overlay` adds local files on top. git runs inside bubblewrap.
   `NIMBOPACKS_SOURCE_HOSTS` limits which hosts may be used, and `NIMBOPACKS_SOURCE_TOKEN` reads private
@@ -45,6 +55,11 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **Multi-architecture images.** Set `image.archs` or pass `--arch x86_64,aarch64`. `--stage packages` and
   `--stage image` build each architecture on its own machine and combine the results. (ADR-0006)
 - `update` scans every architecture and fails on the worst finding; `--sbom` can be repeated.
+
+### Fixed
+
+- A grype run that failed but still printed JSON without results was reported as "No CVEs found". It is now an
+  error. A policy with `fail-on-severity` no longer makes `update` exit 2, and grype's own error is shown.
 
 ### Security
 
