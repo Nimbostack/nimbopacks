@@ -26,6 +26,7 @@ const (
 type ScanInput struct {
 	Type ScanType
 	Path string
+	Arch string // label for reports; not passed to grype
 }
 
 // String returns the grype-format target string (e.g. "sbom:/path/to/sbom.json").

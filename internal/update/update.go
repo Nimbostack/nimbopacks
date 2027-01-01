@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Nimbostack/nimbopacks/internal/config"
 	"github.com/Nimbostack/nimbopacks/internal/pipeline"
+	"github.com/Nimbostack/nimbopacks/internal/source"
 	"github.com/Nimbostack/nimbopacks/internal/types"
 	"github.com/Nimbostack/nimbopacks/pkg/backend"
 )
@@ -21,8 +24,8 @@ type CheckOptions struct {
 	// ConfigPath overrides the default nimpack.yaml path.
 	ConfigPath string
 
-	// SBOMPath, if set, skips the build step and scans this SBOM directly.
-	SBOMPath string
+	// SBOMPaths, if set, skips the build step and scans these SBOMs directly.
+	SBOMPaths []string
 
 	// GrypeConfig overrides the grype policy file path.
 	// Priority: this field > update.grype_config in nimpack.yaml > grype's default discovery (.grype.yaml in project root).
@@ -37,6 +40,10 @@ type CheckOptions struct {
 
 	// Runner is the --runner build sandbox, passed through to the backend.
 	Runner string
+
+	// Archs and Source are passed through to the build.
+	Archs  []string
+	Source source.Policy
 }
 
 // Check runs a CVE scan and returns a structured report.
@@ -61,30 +68,76 @@ func Check(ctx context.Context, opts CheckOptions) (*types.UpdateReport, error) 
 		grypeConfig = cfg.Update.GrypeConfig
 	}
 
-	// Resolve scan input.
-	var input ScanInput
-	if opts.SBOMPath != "" {
-		input = ScanInput{Type: ScanSBOM, Path: opts.SBOMPath}
+	// Resolve scan inputs: one per architecture.
+	var inputs []ScanInput
+	if len(opts.SBOMPaths) > 0 {
+		for _, path := range opts.SBOMPaths {
+			inputs = append(inputs, ScanInput{Type: ScanSBOM, Path: path, Arch: sbomLabel(path)})
+		}
 	} else {
 		imgResult, err := buildForScan(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
-		input, err = resolveScanInput(imgResult)
+		inputs, err = resolveScanInputs(imgResult)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	// Run grype.
-	matches, err := RunGrype(ctx, input, grypeConfig, opts.DBCachePath)
-	if err != nil {
-		return nil, fmt.Errorf("grype scan: %w", err)
+	reports := make([]*types.UpdateReport, 0, len(inputs))
+	labels := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		matches, err := RunGrype(ctx, input, grypeConfig, opts.DBCachePath)
+		if err != nil {
+			return nil, fmt.Errorf("grype scan of %s: %w", input.Path, err)
+		}
+		reports = append(reports, buildReport(matches, cfg.Update.Pinned))
+		labels = append(labels, input.Arch)
 	}
+	return mergeReports(reports, labels), nil
+}
 
-	// Build report.
-	report := buildReport(matches, cfg.Update.Pinned)
-	return report, nil
+// sbomLabel names an SBOM given with --sbom: the arch in apko's
+// sbom-<arch>.spdx.json, or the file name for any other file.
+func sbomLabel(path string) string {
+	base := filepath.Base(path)
+	if rest, ok := strings.CutPrefix(base, "sbom-"); ok {
+		if arch, ok := strings.CutSuffix(rest, ".spdx.json"); ok {
+			return arch
+		}
+	}
+	return base
+}
+
+// mergeReports combines one report per architecture. A finding that is
+// identical in several is listed once with all their labels; one that differs
+// (another version, or another set of CVEs) keeps its own entry. A single
+// report is returned unlabelled.
+func mergeReports(reports []*types.UpdateReport, labels []string) *types.UpdateReport {
+	if len(reports) == 1 {
+		return reports[0]
+	}
+	merged := &types.UpdateReport{CheckedAt: time.Now()}
+	byFinding := map[string]int{}
+	for i, r := range reports {
+		merged.HasCritical = merged.HasCritical || r.HasCritical
+		merged.HasHigh = merged.HasHigh || r.HasHigh
+		for _, p := range r.Packages {
+			cves := slices.Sorted(slices.Values(p.CVEs))
+			key := strings.Join(append([]string{p.Package, p.CurrentVersion, p.LatestVersion, p.Severity}, cves...), "\x00")
+			if at, ok := byFinding[key]; ok {
+				merged.Packages[at].Archs = append(merged.Packages[at].Archs, labels[i])
+				continue
+			}
+			p.Archs = []string{labels[i]}
+			byFinding[key] = len(merged.Packages)
+			merged.Packages = append(merged.Packages, p)
+		}
+	}
+	merged.Summary = summarize(merged.Packages)
+	return merged
 }
 
 // buildForScan calls pipeline.Build and returns the image result.
@@ -94,6 +147,8 @@ func buildForScan(ctx context.Context, opts CheckOptions) (*backend.ImageResult,
 		ConfigPath:  opts.ConfigPath,
 		BackendName: opts.BackendName,
 		Runner:      opts.Runner,
+		Archs:       opts.Archs,
+		Source:      opts.Source,
 	}
 	imgResult, err := pipeline.Build(ctx, buildOpts)
 	if err != nil {
@@ -102,16 +157,23 @@ func buildForScan(ctx context.Context, opts CheckOptions) (*backend.ImageResult,
 	return imgResult, nil
 }
 
-// resolveScanInput picks the best grype input from the build result.
-// Prefers an SBOM when the backend produced one, else scans the OCI archive.
-func resolveScanInput(img *backend.ImageResult) (ScanInput, error) {
-	if img.SBOMPath != "" {
-		return ScanInput{Type: ScanSBOM, Path: img.SBOMPath}, nil
+// resolveScanInputs picks the grype inputs from the build result: every
+// architecture's SBOM when the backend produced them, else the OCI archive.
+func resolveScanInputs(img *backend.ImageResult) ([]ScanInput, error) {
+	var inputs []ScanInput
+	for _, s := range img.SBOMs {
+		inputs = append(inputs, ScanInput{Type: ScanSBOM, Path: s.Path, Arch: s.Arch})
+	}
+	if len(inputs) > 0 {
+		return inputs, nil
+	}
+	if img.SBOMPath != "" { // A backend that predates SBOMs.
+		return []ScanInput{{Type: ScanSBOM, Path: img.SBOMPath}}, nil
 	}
 	if img.TarballPath != "" {
-		return ScanInput{Type: ScanOCIArchive, Path: img.TarballPath}, nil
+		return []ScanInput{{Type: ScanOCIArchive, Path: img.TarballPath}}, nil
 	}
-	return ScanInput{}, errors.New("no scannable artifact from build: neither SBOM nor OCI tarball found in build result")
+	return nil, errors.New("no scannable artifact from build: neither SBOM nor OCI tarball found in build result")
 }
 
 // buildReport groups grype matches by package and produces an UpdateReport.
@@ -167,12 +229,15 @@ func buildReport(matches []GrypeMatch, pinned []string) *types.UpdateReport {
 		}
 	}
 
-	if len(report.Packages) == 0 {
-		report.Summary = "No CVEs found"
-	} else {
-		report.Summary = fmt.Sprintf("%d CVE(s) found across %d package(s)", countCVEs(report.Packages), len(report.Packages))
-	}
+	report.Summary = summarize(report.Packages)
 	return report
+}
+
+func summarize(pkgs []types.PackageUpdate) string {
+	if len(pkgs) == 0 {
+		return "No CVEs found"
+	}
+	return fmt.Sprintf("%d CVE(s) found across %d package(s)", countCVEs(pkgs), len(pkgs))
 }
 
 func countCVEs(pkgs []types.PackageUpdate) int {

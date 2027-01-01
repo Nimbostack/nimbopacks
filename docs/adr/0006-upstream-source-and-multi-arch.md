@@ -126,7 +126,10 @@ runs the host's `git` inside `bwrap`, in the shape measured in SP5:
   Also, each one bound only if present: `/etc/resolv.conf`, `/etc/pki`, `/etc/ssl`,
   `/etc/crypto-policies`, and the custom CA bundle when CAs are configured.
 - **Writable:** a tmpfs on `/tmp`, and `<workdir>/source` mounted as `/src`. Nothing else.
-- `--unshare-all --share-net --die-with-parent --clearenv`, with
+- `--unshare-all --share-net --die-with-parent --new-session --cap-drop ALL`, and an
+  environment that is replaced, not inherited (set on the `bwrap` process instead of with
+  `--clearenv --setenv`, because a proxy URL can hold a password and arguments show in
+  `ps`). The proxy variables (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) pass through. The rest is
   `HOME=/nonexistent`, `PATH=/usr/bin`, `GIT_CONFIG_NOSYSTEM=1`,
   `GIT_CONFIG_GLOBAL=/dev/null` (or the credential file from A10), `GIT_TERMINAL_PROMPT=0`
   and `GIT_LFS_SKIP_SMUDGE=1`. The invoking user's home directory, SSH keys, Docker
@@ -294,7 +297,9 @@ reporting and worst-severity rule, which lets a staged build (Part C) scan its S
 
 ### Part C: staged builds on native runners
 
-Emulating Fabric's Go build under qemu is slow. Part C lets each architecture build
+Emulating Fabric's Go build under qemu is slow: the `peer` build took 82 s natively, and
+under emulation on the same machine it was still running after 26 minutes, when it ran out
+of space in `/tmp` and failed. Part C lets each architecture build
 natively on its own runner and merges the results. That is possible because apko's output
 depends only on its inputs (SP4).
 
@@ -302,7 +307,8 @@ depends only on its inputs (SP4).
 and including melange (fetch, check, overlay, plan, `melange build`). It then writes:
 
 - `<dir>/packages/<arch>/`: the APKs and the signed `APKINDEX`;
-- `<dir>/melange.rsa.pub`: the public half of that run's ephemeral key;
+- `<dir>/melange-<arch>.rsa.pub`: the public half of that run's ephemeral key. The arch is
+  in the name because apko finds a key by its file name, so two stages must not share one;
 - `<dir>/stage.json`, in canonical JSON with sorted keys:
   `{schema, project.name, project.version, source.commit, arch,
   plan_sha256, key_file}`, where `plan_sha256` is the sha256 of the generated
@@ -336,6 +342,24 @@ measured the per-build fetch of Fabric at 6.7 s, which does not justify a new in
 surface in the shared cache root (TB-6). `nimbopacks init` against a remote URL is also
 out of scope.
 
+### Changes made while implementing
+
+- **A3:** the URL is also limited to letters, digits and `. _ ~ / + % @ -`, because it
+  reaches an env file and an annotation as well as `git`.
+- **A5:** `http.sslCAInfo` replaces git's trust store, so the bundle holds the system roots
+  followed by the custom CAs. apko gets the same bundle in `SSL_CERT_FILE`, since it now
+  contacts the registry itself. The fetch has a 15-minute limit.
+- **A6:** links are resolved with `os.Root`, not by cleaning each path: two links that each
+  look contained can escape together. The check runs again after the overlay.
+- **A7:** an entry matches the default port only; another port needs `host:port`. A variable
+  that is set but empty is an error, so a missing CI variable cannot remove the limit.
+- **A9:** the overlay must be a subdirectory, and must not contain `.git`.
+- **B4:** if `binfmt_misc` is not visible, as in many CI containers, the build warns and
+  continues instead of failing.
+- **B8:** a finding that is identical in several archs is listed once, with all of them.
+- **C2:** `plan_sha256` covers the plan before a CA install step is added. With `image.archs`
+  or `--arch` set, the stages must cover exactly those archs; a missing one is an error.
+
 ### Worked example: blockstax `hyperledger-fabric/peer`
 
 ```yaml
@@ -349,7 +373,7 @@ source:
     ref: v2.5.10
     commit: 1a81040fedf764d63b75361fb1858e730e17074a
 build:
-  pack: go
+  pack: golang
   command: |
     set -eux
     PKG=github.com/hyperledger/fabric/common/metadata
@@ -421,11 +445,12 @@ nimbopacks update --check --sbom out/sbom-x86_64.spdx.json --sbom out/sbom-aarch
   public types in `pkg/backend`. No out-of-tree backend is known.
 - A10 adds a secret-handling path that must be reviewed, and kept reviewed, as one.
 - The CLI gains `--arch`, `--stage`, `--from` and `--fetch-sandbox`.
+- **Older binaries ignore `source` and build the project directory instead.** The loader only
+  warns about unknown fields. Revision 2 wrongly said it rejects them. A project that uses
+  `source` should pin a nimbopacks version that supports it.
 
 **Neutral:**
 
-- Binaries from before this ADR reject configs that use the new fields, with an
-  unknown-field error from `KnownFields(true)`. That fails loudly, before the build.
 - `tls.ca_cert_paths`, `.grype.yaml`, `update.grype_config` and `source.overlay` keep
   resolving against the project directory, never against the fetched tree.
 - Checkout mtimes are wall-clock, but SP3 showed they don't reach the package.
@@ -501,7 +526,7 @@ the docker-runner failure under SELinux (SP1). Neither blocks this design.
   query, leading `-`, uppercase or short commits, the ref rules, and an overlay outside
   the project directory.
 - A fake exec seam asserts that the fetch runs under `bwrap` with the A5 mount set,
-  `--clearenv` and the env overrides, and that every `git` call carries the hardening
+  the replaced environment, and that every `git` call carries the hardening
   flags and `--`. A missing `bwrap` fails unless `--fetch-sandbox none` is passed.
 - A sandbox test (Linux CI, bwrap present) checks that the fetch process cannot read a
   canary file placed in `$HOME`.

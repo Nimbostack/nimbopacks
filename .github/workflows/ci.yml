@@ -53,7 +53,19 @@ jobs:
         with:
           go-version: '1.26.12'
           cache: true
+      # internal/source tests run git in a real bubblewrap sandbox. Ubuntu
+      # 24.04 restricts the user namespaces it needs; see samples.yml.
+      - name: Enable rootless bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run tests
+        env:
+          # Makes the sandbox tests fail instead of skip when they cannot run.
+          # macOS has no bubblewrap, so they still skip there.
+          NIMBOPACKS_TEST_REQUIRE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
         run: go test -race ./...
 
   build:

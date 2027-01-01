@@ -116,7 +116,8 @@ Java, Node.js, Python, and static-web stacks.
 
 ## Pushing Images
 
-The `--tag` flag sets the full image reference; `--push` loads it into Docker and pushes:
+The `--tag` flag sets the full image reference; `--push` pushes it with apko, using your
+`docker login` credentials. `--push` always needs `--tag`:
 
 ```bash
 # Push to GitHub Container Registry
@@ -136,6 +137,52 @@ nimbopacks build --tag myapp:dev
 ```
 
 Without `--tag`, the image is tagged `<project-name>:latest`.
+
+## Multi-Architecture Images
+
+```yaml
+image:
+  archs: [x86_64, aarch64]   # default: the architecture of the build machine
+```
+
+`nimbopacks build` then builds both into one image. The foreign architecture runs under
+qemu (`qemu-user-static`), which is slow for large projects. To avoid emulation, build
+each one on its own machine and combine them:
+
+```bash
+nimbopacks build --stage packages --arch x86_64  -o stage-x86_64    # on an x86_64 machine
+nimbopacks build --stage packages --arch aarch64 -o stage-aarch64   # on an arm64 machine
+nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64 \
+  --tag ghcr.io/myorg/myapp:v1.2.3 --push
+```
+
+A stage directory is trusted as it is, so move it only through storage you trust.
+
+melange unpacks its build environment in the temporary directory. If a build fails with
+"disk quota exceeded" or "no space left", set `TMPDIR` to a directory on a larger disk.
+
+## Building Upstream Source
+
+To package a project that lives in another repository, pin its commit:
+
+```yaml
+source:
+  git:
+    url: https://github.com/hyperledger/fabric
+    commit: 1a81040fedf764d63b75361fb1858e730e17074a  # required; decides what is built
+    ref: v2.5.10                                      # optional; fails if the tag has moved
+  overlay: overlay/                                   # optional; local files copied on top
+```
+
+The commit is fetched by `git` inside bubblewrap. `.git` is removed afterwards; build
+commands can read `$NIMBOPACKS_SOURCE_COMMIT`, `$NIMBOPACKS_SOURCE_URL` and
+`$NIMBOPACKS_SOURCE_REF` instead.
+
+| Variable | Use |
+|---|---|
+| `NIMBOPACKS_SOURCE_HOSTS` | Comma-separated hosts that may be fetched from. Set it in any CI that builds pull requests. |
+| `NIMBOPACKS_SOURCE_TOKEN` | Token for a private repository. Sent only to the hosts listed above. |
+| `NIMBOPACKS_SOURCE_USER` | User name for the token (default `x-access-token`) |
 
 ## Monorepo Support
 
@@ -195,6 +242,7 @@ nimbopacks update --check --grype-config path/to/policy.yaml
 | `nimbopacks detect --generate` | Detect and write `nimpack.yaml` |
 | `nimbopacks build` | Build OCI image from `nimpack.yaml` |
 | `nimbopacks build --tag <ref> --push` | Build and push to a registry |
+| `nimbopacks build --arch <list>` | Build for `x86_64`, `aarch64` or both |
 | `nimbopacks update` | Scan for CVEs, print remediation (non-blocking) |
 | `nimbopacks update --check` | Scan for CVEs, exit 1 if found at threshold |
 | `nimbopacks templates` | List available templates |

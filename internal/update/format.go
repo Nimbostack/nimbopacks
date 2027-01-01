@@ -42,7 +42,11 @@ func formatText(r *types.UpdateReport, w io.Writer) error {
 		if p.Pinned {
 			pinned = "  [PINNED]"
 		}
-		fmt.Fprintf(w, "  %s@%s  [%s]%s\n", p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), pinned)
+		archs := ""
+		if len(p.Archs) > 0 {
+			archs = "  (" + strings.Join(p.Archs, ", ") + ")"
+		}
+		fmt.Fprintf(w, "  %s@%s  [%s]%s%s\n", p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), pinned, archs)
 		for _, cve := range p.CVEs {
 			fmt.Fprintf(w, "    → %s\n", cve)
 		}
@@ -65,8 +69,14 @@ func formatTable(r *types.UpdateReport, w io.Writer) error {
 		return nil
 	}
 
+	// The ARCH column appears only when several architectures were scanned.
+	multiArch := len(r.Packages[0].Archs) > 0
+	header := "PACKAGE\tVERSION\tSEVERITY\tCVE\tFIX AVAILABLE\tPINNED"
+	if multiArch {
+		header += "\tARCH"
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PACKAGE\tVERSION\tSEVERITY\tCVE\tFIX AVAILABLE\tPINNED")
+	fmt.Fprintln(tw, header)
 	for _, p := range r.Packages {
 		fix := p.LatestVersion
 		if fix == "" || fix == p.CurrentVersion {
@@ -77,8 +87,11 @@ func formatTable(r *types.UpdateReport, w io.Writer) error {
 		if p.Pinned {
 			pinned = "yes"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), cves, fix, pinned)
+		row := []string{p.Package, p.CurrentVersion, strings.ToUpper(p.Severity), cves, fix, pinned}
+		if multiArch {
+			row = append(row, strings.Join(p.Archs, ", "))
+		}
+		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	return tw.Flush()
 }
@@ -177,6 +190,9 @@ func formatSARIF(r *types.UpdateReport, w io.Writer) error {
 			msg := fmt.Sprintf("%s@%s: %s (%s)", p.Package, p.CurrentVersion, cve, p.Severity)
 			if p.Pinned {
 				msg += " [pinned]"
+			}
+			if len(p.Archs) > 0 {
+				msg += " [" + strings.Join(p.Archs, ", ") + "]"
 			}
 			results = append(results, sarifResult{
 				RuleID:  cve,

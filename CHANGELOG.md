@@ -29,6 +29,23 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **`nimpack.yaml` is validated before every build and scan.** The validator existed but nothing called it,
   so a config it would reject used to build. `nimpack.yaml` files over 1 MiB are refused. (CFG-4)
 
+- **`--push` needs `--tag`.** The default tag comes from `project.name`, so a config could choose where your
+  credentials push. (REG-1)
+- **`--push` no longer uses Docker.** apko pushes directly, with the same `docker login` credentials, and the
+  build fails if the pushed digest differs from the tarball that was built.
+- **The default architecture is this machine's own**, instead of always x86_64. On an arm64 host, pass
+  `--arch x86_64` for the old result.
+
+### Added
+
+- **Build a pinned upstream commit.** `source.git` in `nimpack.yaml` names a repository and commit to build
+  instead of the project directory; `source.overlay` adds local files on top. git runs inside bubblewrap.
+  `NIMBOPACKS_SOURCE_HOSTS` limits which hosts may be used, and `NIMBOPACKS_SOURCE_TOKEN` reads private
+  repositories. Older releases ignore `source` with only a warning and build the project directory. (ADR-0006)
+- **Multi-architecture images.** Set `image.archs` or pass `--arch x86_64,aarch64`. `--stage packages` and
+  `--stage image` build each architecture on its own machine and combine the results. (ADR-0006)
+- `update` scans every architecture and fails on the worst finding; `--sbom` can be repeated.
+
 ### Security
 
 - Go 1.26.12, which fixes three standard-library vulnerabilities govulncheck found reachable under 1.26.11

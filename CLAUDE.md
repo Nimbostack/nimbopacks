@@ -33,6 +33,8 @@ internal/
   pack/                Pack interface + shared helpers; pack/registry/ self-registration
   config/              nimpack.yaml loader
   pipeline/            Orchestration: config → detect → plan → build
+  source/              Fetches source.git in a bubblewrap sandbox; checks the tree; overlay
+  stage/               Reads and writes --stage directories (one arch per runner)
   toolchain/           Auto-download/manage melange + apko + grype binaries
   update/              CVE scanning: grype invocation, SBOM resolution, formatters
   cache/               Build work-dir + cache management
@@ -62,6 +64,10 @@ is `internal/`.
 - **CVE scanning via grype:** managed by the toolchain. `update --check` builds,
   scans the apko SBOM, and exits non-zero on CVEs at/above `--fail-on`. Plain
   `update` is non-blocking. See `internal/update/`.
+- **Upstream source and multi-arch:** `source.git` builds a pinned commit; packs still only
+  see a directory. TLS, grype and overlay paths resolve against the project directory,
+  never the fetched tree. Architectures always run in `types.Archs` order. See
+  [ADR-0006](docs/adr/0006-upstream-source-and-multi-arch.md).
 
 ## Build and Test
 

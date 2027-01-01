@@ -40,10 +40,26 @@ type Backend interface {
 
 // BuildOpts configures the package build phase.
 type BuildOpts struct {
+	// SourceDir is the tree to build.
 	SourceDir string
-	WorkDir   string
-	Platform  string // e.g., "x86_64"
-	TLS       types.TLSConfig
+	// ProjectDir is where nimpack.yaml lives and TLS paths are resolved. It
+	// differs from SourceDir when source.git is set; "" means SourceDir.
+	ProjectDir string
+	WorkDir    string
+	TLS        types.TLSConfig
+
+	// Archs are the architectures to build, in the order of types.Archs. A
+	// backend that cannot build one of them must return an error: it never
+	// builds fewer than requested.
+	Archs []string
+
+	// Platform is the single architecture to build when Archs is empty.
+	//
+	// Deprecated: use Archs. Removed in the next minor release.
+	Platform string
+
+	// Env is added to the environment of the package build.
+	Env map[string]string
 
 	// Runner is the operator's choice of build sandbox from the --runner
 	// flag, or "" for the backend's default. Its valid values belong to the
@@ -62,15 +78,23 @@ type BuildResult struct {
 
 	// SigningKeyPath is the path to the signing key (wolfi only).
 	SigningKeyPath string
+
+	// PublicKeyPaths are the keys that verify the packages (wolfi only). A
+	// staged build has one per architecture.
+	PublicKeyPaths []string
+
+	// Archs are the architectures in PackagesDir, in the order of types.Archs.
+	Archs []string
 }
 
 // ImageOpts configures the image assembly phase.
 type ImageOpts struct {
-	Tag       string
-	OutputDir string
-	Push      bool
-	TLS       types.TLSConfig
-	Layering  *types.LayeringConfig // nil = apko default (single layer, legacy behavior)
+	Tag        string
+	OutputDir  string
+	Push       bool
+	ProjectDir string // resolves TLS paths
+	TLS        types.TLSConfig
+	Layering   *types.LayeringConfig // nil = apko default (single layer, legacy behavior)
 }
 
 // ImageResult is the output of AssembleImage.
@@ -78,14 +102,27 @@ type ImageResult struct {
 	// TarballPath is the path to the OCI image tarball.
 	TarballPath string
 
-	// Digest is the image digest (sha256:...).
+	// Digest is the image digest (sha256:...). For a multi-arch image it is
+	// the digest of the index.
 	Digest string
 
 	// Tag is the final image tag.
 	Tag string
 
-	// SBOMPath is the path to the generated SBOM (wolfi only).
+	// SBOMs has one entry per architecture, in the order of types.Archs.
+	SBOMs []ArchSBOM
+
+	// SBOMPath is the SBOM of a single-architecture image, and "" for a
+	// multi-architecture one.
+	//
+	// Deprecated: use SBOMs. Removed in the next minor release.
 	SBOMPath string
+}
+
+// ArchSBOM is the SBOM of one architecture of an image.
+type ArchSBOM struct {
+	Arch string
+	Path string
 }
 
 // --- Backend registry ---

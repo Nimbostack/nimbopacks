@@ -2,12 +2,16 @@
 package wolfi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,6 +62,22 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 	if err != nil {
 		return nil, err
 	}
+	archs := opts.Archs
+	if len(archs) == 0 && opts.Platform != "" {
+		archs = []string{opts.Platform}
+	}
+	if len(archs) == 0 {
+		return nil, errors.New("no architecture requested")
+	}
+	for _, arch := range archs {
+		if err := checkEmulation(arch); err != nil {
+			return nil, err
+		}
+	}
+	projectDir := opts.ProjectDir
+	if projectDir == "" {
+		projectDir = opts.SourceDir
+	}
 
 	workDir := opts.WorkDir
 	if workDir == "" {
@@ -73,17 +93,18 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 		return nil, fmt.Errorf("writing melange config: %w", err)
 	}
 
-	// Generate signing key.
-	keyPath := filepath.Join(workDir, "melange.rsa")
-	if err := runTool(ctx, "melange", "keygen", keyPath); err != nil {
+	// Generate the signing key, shared by every arch of this build. The name
+	// carries the archs because apko looks keys up by file name, and a staged
+	// build gives it several (ADR-0006 C2).
+	keyPath := filepath.Join(workDir, "melange-"+strings.Join(archs, "-")+".rsa")
+	if err := runTool(ctx, nil, os.Stdout, "melange", "keygen", keyPath); err != nil {
 		return nil, fmt.Errorf("melange keygen: %w", err)
 	}
 
-	// Build APK.
 	packagesDir := filepath.Join(workDir, "packages")
-	platform := opts.Platform
-	if platform == "" {
-		platform = "x86_64"
+	env := maps.Clone(opts.Env)
+	if env == nil {
+		env = map[string]string{}
 	}
 
 	args := []string{
@@ -91,7 +112,6 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 		"--source-dir", opts.SourceDir,
 		"--out-dir", packagesDir,
 		"--signing-key", keyPath,
-		"--arch", platform,
 	}
 
 	args = append(args, runnerArgs...)
@@ -100,7 +120,7 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 	fmt.Printf("  → Runner: %s\n", runnerLabel)
 
 	if opts.TLS.HasCustomCAs() {
-		pemData, err := tlsutil.LoadCACerts(opts.SourceDir, opts.TLS)
+		pemData, err := tlsutil.LoadCACerts(projectDir, opts.TLS)
 		if err != nil {
 			return nil, fmt.Errorf("preparing CA certs: %w", err)
 		}
@@ -116,11 +136,7 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 			defer os.Remove(hostBundle)
 			guestBundle := "/home/build/" + bundleName
 
-			envFile := filepath.Join(workDir, "melange.env")
-			if err := writeEnvFile(envFile, tlsutil.MelangeEnvVars(guestBundle)); err != nil {
-				return nil, fmt.Errorf("writing melange env file: %w", err)
-			}
-			args = append(args, "--env-file", envFile)
+			maps.Copy(env, tlsutil.MelangeEnvVars(guestBundle))
 
 			// If injecting into image, add a pipeline step.
 			if opts.TLS.ShouldInjectIntoImage() {
@@ -136,17 +152,36 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 		}
 	}
 
-	if err := runTool(ctx, "melange", args...); err != nil {
-		return nil, fmt.Errorf("melange build: %w", err)
+	if len(env) > 0 {
+		envFile := filepath.Join(workDir, "melange.env")
+		if err := writeEnvFile(envFile, env); err != nil {
+			return nil, fmt.Errorf("writing melange env file: %w", err)
+		}
+		args = append(args, "--env-file", envFile)
+	}
+
+	for _, arch := range archs {
+		fmt.Printf("  → Building package for %s\n", arch)
+		if err := runTool(ctx, nil, os.Stdout, "melange", append(slices.Clone(args), "--arch", arch)...); err != nil {
+			return nil, fmt.Errorf("melange build (%s): %w", arch, err)
+		}
 	}
 
 	return &backend.BuildResult{
 		PackagesDir:    packagesDir,
 		SigningKeyPath: keyPath,
+		PublicKeyPaths: []string{keyPath + ".pub"},
+		Archs:          archs,
 	}, nil
 }
 
 func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buildResult *backend.BuildResult, opts backend.ImageOpts) (*backend.ImageResult, error) {
+	if len(buildResult.Archs) == 0 {
+		return nil, errors.New("the package build reported no architecture")
+	}
+	if opts.Push && opts.Tag == "" {
+		return nil, errors.New("pushing needs an explicit tag")
+	}
 	workDir := filepath.Dir(buildResult.PackagesDir)
 
 	// Patch the local repo path.
@@ -205,46 +240,81 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 
 	fmt.Println("  → Building image with apko...")
 
-	args := []string{
-		"build", apkoPath,
-		tag, tarball,
+	// apko's own requests must trust the custom CAs too: it now talks to the
+	// registry itself, where the Docker daemon used to.
+	var env []string
+	hostBundle := filepath.Join(workDir, "apko-ca.pem")
+	ok, err := tlsutil.WriteHostBundle(hostBundle, opts.ProjectDir, opts.TLS)
+	if err != nil {
+		return nil, fmt.Errorf("preparing CA certs: %w", err)
+	}
+	if ok {
+		env = append(env, "SSL_CERT_FILE="+hostBundle)
 	}
 
-	// Constrain apko to the architecture melange actually built.
-	// Without --arch, apko attempts every architecture Docker knows about,
-	// and Wolfi only publishes x86_64 / arm64 — the rest 404.
-	if arch := builtArch(buildResult.PackagesDir); arch != "" {
-		args = append(args, "--arch", arch)
+	// Name the architectures melange built. Without --arch, apko attempts every
+	// architecture it knows, and Wolfi publishes only x86_64 and aarch64.
+	common := []string{"--arch", strings.Join(buildResult.Archs, ",")}
+	for _, key := range buildResult.PublicKeyPaths {
+		common = append(common, "--keyring-append", key)
 	}
 
-	if buildResult.SigningKeyPath != "" {
-		args = append(args, "--keyring-append", buildResult.SigningKeyPath+".pub")
+	// The output directory may hold an earlier build's SBOMs. Remove the ones
+	// this build must produce, so a stale file cannot be scanned in their place.
+	sboms := make([]backend.ArchSBOM, 0, len(buildResult.Archs))
+	for _, arch := range buildResult.Archs {
+		path := filepath.Join(outputDir, "sbom-"+arch+".spdx.json")
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("removing old SBOM: %w", err)
+		}
+		sboms = append(sboms, backend.ArchSBOM{Arch: arch, Path: path})
 	}
 
-	// Direct apko to write SBOMs into the output directory so we can find them.
-	args = append(args, "--sbom-path", outputDir)
-
-	if err := runTool(ctx, "apko", args...); err != nil {
+	args := append([]string{"build", apkoPath, tag, tarball, "--sbom-path", outputDir}, common...)
+	if err := runTool(ctx, env, os.Stdout, "apko", args...); err != nil {
 		return nil, fmt.Errorf("apko build: %w", err)
 	}
-
-	// Find the arch-specific SBOM apko writes as sbom-<arch>.spdx.json.
-	// This file contains the complete package list and is what grype needs.
-	sbomPath := findApkoSBOM(outputDir)
+	for _, s := range sboms {
+		if _, err := os.Stat(s.Path); err != nil {
+			return nil, fmt.Errorf("apko wrote no SBOM for %s: %w", s.Arch, err)
+		}
+	}
+	digest, err := tarballDigest(tarball)
+	if err != nil {
+		return nil, fmt.Errorf("reading the image digest: %w", err)
+	}
 
 	result := &backend.ImageResult{
 		TarballPath: tarball,
+		Digest:      digest,
 		Tag:         tag,
-		SBOMPath:    sbomPath,
+		SBOMs:       sboms,
+	}
+	if len(sboms) == 1 {
+		result.SBOMPath = sboms[0].Path
+	} else {
+		fmt.Println("  → `docker load` or `podman load` imports each architecture separately, with -amd64 or -arm64 added to the tag")
 	}
 
-	// Push if requested.
 	if opts.Push {
-		if err := runTool(ctx, "docker", "load", "-i", tarball); err != nil {
-			return result, fmt.Errorf("docker load: %w", err)
+		fmt.Printf("  → Pushing %s\n", tag)
+		// SBOMs go to a scratch dir: the ones in outputDir belong to the tarball.
+		sbomDir, err := os.MkdirTemp(workDir, "publish-sbom-")
+		if err != nil {
+			return result, err
 		}
-		if err := runTool(ctx, "docker", "push", tag); err != nil {
-			return result, fmt.Errorf("docker push: %w", err)
+		var out bytes.Buffer
+		args := append([]string{"publish", apkoPath, tag, "--sbom-path", sbomDir}, common...)
+		if err := runTool(ctx, env, &out, "apko", args...); err != nil {
+			return result, fmt.Errorf("apko publish: %w", err)
+		}
+		pushed, err := publishedDigest(out.String())
+		if err != nil {
+			return result, err
+		}
+		if pushed != digest {
+			return result, fmt.Errorf("pushed %s as %s, but the image built and recorded in the SBOMs is %s. "+
+				"The tag already points at the pushed image: move it back to its previous digest before anyone pulls it", tag, pushed, digest)
 		}
 	}
 
@@ -266,41 +336,6 @@ func (b *Backend) CheckUpdates(_ context.Context, packages []string, _ *types.Up
 }
 
 // --- Helpers ---
-
-// findApkoSBOM returns the path to the arch-specific SBOM written by apko into dir,
-// i.e. "sbom-<arch>.spdx.json". Returns "" if not found.
-func findApkoSBOM(dir string) string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		name := e.Name()
-		// apko writes sbom-<arch>.spdx.json and sbom-index.spdx.json.
-		// The arch-specific file has the full package inventory.
-		if len(name) > 5 && name[:5] == "sbom-" && name != "sbom-index.spdx.json" {
-			return filepath.Join(dir, name)
-		}
-	}
-	return ""
-}
-
-// builtArch returns the architecture subdirectory created by melange inside
-// packagesDir (e.g. "x86_64"), or "" if it cannot be determined.
-// apko accepts APK arch names (x86_64, aarch64) for --arch and maps them to OCI
-// names (x86_64, arm64) internally, so we can pass this value directly.
-func builtArch(packagesDir string) string {
-	entries, err := os.ReadDir(packagesDir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			return e.Name()
-		}
-	}
-	return ""
-}
 
 // lookPath is exec.LookPath; tests replace it to simulate a host without bwrap.
 var lookPath = exec.LookPath
@@ -346,8 +381,9 @@ func toolchainPath(tool string) string {
 	return filepath.Join(home, ".nimbopacks", "toolchain", "bin", tool)
 }
 
-// runTool executes a tool, checking managed path first.
-func runTool(ctx context.Context, name string, args ...string) error {
+// runTool executes a tool, checking managed path first. env is added to this
+// process's environment. It is a variable so that tests can replace it.
+var runTool = func(ctx context.Context, env []string, stdout io.Writer, name string, args ...string) error {
 	// Check managed toolchain first.
 	managed := toolchainPath(name)
 	if _, err := os.Stat(managed); err == nil {
@@ -355,7 +391,8 @@ func runTool(ctx context.Context, name string, args ...string) error {
 	}
 
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- name is a literal tool name from this file or its managed-toolchain path; args go to execve, not a shell
-	cmd.Stdout = os.Stdout
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout = stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }

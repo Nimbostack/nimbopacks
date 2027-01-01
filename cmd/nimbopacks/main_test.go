@@ -119,3 +119,16 @@ func TestFormatBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestSourcePolicy_EmptyHostsIsAnError guards against a CI variable that is
+// missing and expands to "", which must not read as "any host".
+func TestSourcePolicy_EmptyHostsIsAnError(t *testing.T) {
+	t.Setenv("NIMBOPACKS_SOURCE_HOSTS", "")
+	if _, err := sourcePolicy(""); err == nil {
+		t.Error("want an error for an empty NIMBOPACKS_SOURCE_HOSTS")
+	}
+	t.Setenv("NIMBOPACKS_SOURCE_HOSTS", "github.com")
+	if p, err := sourcePolicy("none"); err != nil || len(p.AllowedHosts) != 1 || p.Sandbox != "none" {
+		t.Errorf("got %+v, %v", p, err)
+	}
+}

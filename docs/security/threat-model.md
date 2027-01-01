@@ -1552,7 +1552,8 @@ around it.
 
 ## 9A. Surface 7 — Upstream source fetch and the registry push path (draft)
 
-**Status: DRAFT, for sign-off before any code merges.** Nothing here is implemented. The
+**Status: DRAFT, for sign-off before any code merges.** Implemented on
+`feature/adr-0006-upstream-source-multi-arch`, not merged. The
 design is [ADR-0006](../adr/0006-upstream-source-and-multi-arch.md), and references like
 "A5" point to its decisions. §1.2 required this surface to be modelled before the first
 line of remote-source code merges, and required a model of push authentication once a
@@ -1623,7 +1624,7 @@ while both layers hold. A test pins each layer separately.
 **Mitigation (A5, A7).** The fetch never uses ambient credentials: credential helpers and
 the user's global and system git config are off, and `$HOME` is absent. Redirects are
 off. `NIMBOPACKS_SOURCE_HOSTS`, an operator-only variable, limits fetches to the hosts it
-names. **Residual:** when the variable is unset, internal servers that need no
+names (another port needs `host:port`; set but empty is an error). **Residual:** when the variable is unset, internal servers that need no
 authentication can still be reached. The default stays open so that local use works
 without setup. **Recommendation:** every CI pipeline that builds untrusted PRs sets
 `NIMBOPACKS_SOURCE_HOSTS`. The CI docs will say so.
@@ -1643,7 +1644,10 @@ to a `0600` file, mounted read-only into the sandbox as `GIT_CONFIG_GLOBAL`, sco
 `http.https://<host>/`, and deleted when the fetch ends. It never appears on a command
 line, and it can't follow a redirect, because redirects are off. **Residual:** a `git`
 bug that runs code inside the sandbox (SRC-1) can read the token. The impact is limited
-to that token, so S3/E2.
+to that token, so S3/E2. **Also residual:** `nimpack.yaml` chooses which repository on a listed
+host is fetched, so an untrusted config can have any repository the token can read built
+into an image. Use a token that can read only the repositories being built, and do not set
+it for builds of untrusted pull requests.
 
 ### SRC-5 — The fetched tree reaches outside itself
 

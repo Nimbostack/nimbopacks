@@ -24,6 +24,7 @@ import (
 	"github.com/Nimbostack/nimbopacks/internal/cache"
 	"github.com/Nimbostack/nimbopacks/internal/pack/registry"
 	"github.com/Nimbostack/nimbopacks/internal/pipeline"
+	"github.com/Nimbostack/nimbopacks/internal/source"
 	"github.com/Nimbostack/nimbopacks/internal/toolchain"
 	"github.com/Nimbostack/nimbopacks/internal/update"
 	"github.com/Nimbostack/nimbopacks/pkg/backend"
@@ -337,6 +338,11 @@ func buildCmd() *cobra.Command {
 		backendName string
 		caCertPath  string
 		runner      string
+
+		archs        []string
+		fetchSandbox string
+		stageName    string
+		from         []string
 	)
 
 	cmd := &cobra.Command{
@@ -355,7 +361,23 @@ Custom CA certificates (for corporate proxies / private registries):
 
 Build sandbox:
   The default runner is bubblewrap. If it is not installed the build fails
-  rather than switching sandbox; pass --runner docker to choose Docker.`,
+  rather than switching sandbox; pass --runner docker to choose Docker.
+
+Building an upstream repository (source.git in nimpack.yaml):
+  The pinned commit is fetched with git inside bubblewrap.
+  NIMBOPACKS_SOURCE_HOSTS   comma-separated hosts that may be fetched from; set
+                            it wherever untrusted configs are built
+  NIMBOPACKS_SOURCE_TOKEN   token for a private repository, sent only to the
+                            hosts in NIMBOPACKS_SOURCE_HOSTS
+  NIMBOPACKS_SOURCE_USER    user name for the token (default x-access-token)
+
+Several architectures:
+  nimbopacks build --arch x86_64,aarch64     # emulates the foreign one (needs qemu)
+
+  Or build each on its own machine and combine the results:
+  nimbopacks build --stage packages --arch x86_64 -o stage-x86_64
+  nimbopacks build --stage packages --arch aarch64 -o stage-aarch64
+  nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			srcDir := "."
@@ -371,6 +393,13 @@ Build sandbox:
 				Push:        push,
 				BackendName: backendName,
 				Runner:      runner,
+				Archs:       archs,
+				Stage:       stageName,
+				From:        from,
+			}
+			var err error
+			if opts.Source, err = sourcePolicy(fetchSandbox); err != nil {
+				return err
 			}
 
 			// CLI --ca-cert flag or env var override.
@@ -381,7 +410,7 @@ Build sandbox:
 				opts.CACertPath = caCertPath
 			}
 
-			_, err := pipeline.Build(context.Background(), opts)
+			_, err = pipeline.Build(context.Background(), opts)
 			return err
 		},
 	}
@@ -389,11 +418,32 @@ Build sandbox:
 	cmd.Flags().StringVarP(&tag, "tag", "t", "", "Image tag")
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "Output directory")
 	cmd.Flags().StringVarP(&cfgFile, "config", "c", "", "Path to nimpack.yaml")
-	cmd.Flags().BoolVar(&push, "push", false, "Push to registry after build")
+	cmd.Flags().BoolVar(&push, "push", false, "Push to the registry in --tag after the build")
 	cmd.Flags().StringVar(&backendName, "backend", "", "Build backend to use (default: wolfi if available)")
 	cmd.Flags().StringVar(&caCertPath, "ca-cert", "", "Path to custom CA certificate (PEM). Also: NIMBOPACKS_CA_CERT env var")
 	cmd.Flags().StringVar(&runner, "runner", "", "Build sandbox, validated by the backend (wolfi: bubblewrap, the default, or docker, which runs the build under the host's root Docker daemon)")
+	cmd.Flags().StringSliceVar(&archs, "arch", nil, "Architectures to build: x86_64, aarch64, or both separated by a comma (default: image.archs, else this machine's own)")
+	cmd.Flags().StringVar(&fetchSandbox, "fetch-sandbox", "", "Sandbox for fetching source.git: bubblewrap (the default) or none, which runs git directly on this machine")
+	cmd.Flags().StringVar(&stageName, "stage", "", "Run half of a build: packages (write one architecture's packages to --output) or image (assemble --from directories)")
+	cmd.Flags().StringArrayVar(&from, "from", nil, "Stage directory written by --stage packages; repeat for each architecture")
 	return cmd
+}
+
+// sourcePolicy collects the operator's settings for fetching source.git.
+func sourcePolicy(sandbox string) (source.Policy, error) {
+	p := source.Policy{
+		Sandbox:   sandbox,
+		Token:     os.Getenv("NIMBOPACKS_SOURCE_TOKEN"),
+		TokenUser: os.Getenv("NIMBOPACKS_SOURCE_USER"),
+	}
+	if v, set := os.LookupEnv("NIMBOPACKS_SOURCE_HOSTS"); set {
+		hosts, err := source.ParseHosts(v)
+		if err != nil {
+			return p, err
+		}
+		p.AllowedHosts = hosts
+	}
+	return p, nil
 }
 
 // --- toolchain ---
@@ -591,12 +641,15 @@ func updateCmd() *cobra.Command {
 		check       bool
 		failOn      string
 		format      string
-		sbomPath    string
+		sbomPaths   []string
 		outputPath  string
 		grypeConfig string
 		cfgFile     string
 		backendName string
 		runner      string
+
+		archs        []string
+		fetchSandbox string
 	)
 
 	cmd := &cobra.Command{
@@ -651,11 +704,19 @@ Cache the grype vulnerability DB in CI:
 			opts := update.CheckOptions{
 				SourceDir:   srcDir,
 				ConfigPath:  cfgFile,
-				SBOMPath:    sbomPath,
+				SBOMPaths:   sbomPaths,
 				GrypeConfig: grypeConfig,
 				DBCachePath: dbCachePath,
 				BackendName: backendName,
 				Runner:      runner,
+				Archs:       archs,
+			}
+			// Only a build fetches source.
+			if len(sbomPaths) == 0 {
+				var err error
+				if opts.Source, err = sourcePolicy(fetchSandbox); err != nil {
+					return err
+				}
 			}
 
 			fmt.Println("🌩️  nimbopacks update")
@@ -706,12 +767,14 @@ Cache the grype vulnerability DB in CI:
 	cmd.Flags().BoolVar(&check, "check", false, "Exit 1 if CVEs found at or above --fail-on severity")
 	cmd.Flags().StringVar(&failOn, "fail-on", "high", "Severity threshold for --check: critical, high, medium, low, none")
 	cmd.Flags().StringVar(&format, "format", "text", "Output format: text, table, json, sarif")
-	cmd.Flags().StringVar(&sbomPath, "sbom", "", "Scan an existing SBOM instead of building")
+	cmd.Flags().StringArrayVar(&sbomPaths, "sbom", nil, "Scan an existing SBOM instead of building; repeat for each architecture")
 	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "Write report to file (default: stdout)")
 	cmd.Flags().StringVar(&grypeConfig, "grype-config", "", "Path to grype policy file (.grype.yaml)")
 	cmd.Flags().StringVarP(&cfgFile, "config", "c", "", "Path to nimpack.yaml")
 	cmd.Flags().StringVar(&backendName, "backend", "", "Build backend to use (default: wolfi if available)")
 	cmd.Flags().StringVar(&runner, "runner", "", "Build sandbox, validated by the backend (wolfi: bubblewrap, the default, or docker, which runs the build under the host's root Docker daemon)")
+	cmd.Flags().StringSliceVar(&archs, "arch", nil, "Architectures to build: x86_64, aarch64, or both separated by a comma (default: image.archs, else this machine's own)")
+	cmd.Flags().StringVar(&fetchSandbox, "fetch-sandbox", "", "Sandbox for fetching source.git: bubblewrap (the default) or none, which runs git directly on this machine")
 
 	return cmd
 }
