@@ -279,7 +279,9 @@ this into an error, instead of a pushed image whose SBOM was never scanned.
 path is removed.
 
 The push happens before the comparison, so on a mismatch the tag already points at the
-unchecked image. The error says so and gives the digest to roll back to.
+unchecked image. The error says so and names the pushed and the built digest. It does not
+know which digest the tag had before, so a pipeline that may need to roll back must record
+that digest before it pushes.
 
 **B7. `--push` needs `--tag`.** Without `--tag`, the default tag comes from
 `project.name`, which lets repository content choose where an image is pushed (the CFG-2
@@ -311,8 +313,8 @@ and including melange (fetch, check, overlay, plan, `melange build`). It then wr
   in the name because apko finds a key by its file name, so two stages must not share one;
 - `<dir>/stage.json`, in canonical JSON with sorted keys:
   `{schema, project.name, project.version, source.commit, arch,
-  plan_sha256, key_file}`, where `plan_sha256` is the sha256 of the generated
-  `melange.yaml`.
+  plan_sha256, source_sha256, key_file}`, where `plan_sha256` is the sha256 of the generated
+  `melange.yaml` and `source_sha256` identifies the files that were built, after the overlay.
 
 **C2. `nimbopacks build --stage image --from <dir> [--from <dir>…] [--push --tag …]`**
 loads the config and re-runs fetch, check, overlay and plan. Plan is deterministic, and
@@ -321,6 +323,8 @@ the fetch is cheap (SP5). It then requires all of the following, or fails:
 - every `stage.json` has the same name, version and commit as the config;
 - every `plan_sha256` equals the regenerated plan's hash, which proves every runner built
   the same plan;
+- every `source_sha256` equals the digest of the source tree prepared for this command, so
+  stages built before and after a change to local or overlay files are not combined;
 - the archs are pairwise distinct;
 - the union of the archs follows B2's rules.
 
@@ -359,6 +363,10 @@ out of scope.
 - **B8:** a finding that is identical in several archs is listed once, with all of them.
 - **C2:** `plan_sha256` covers the plan before a CA install step is added. With `image.archs`
   or `--arch` set, the stages must cover exactly those archs; a missing one is an error.
+  `source_sha256` was added in review, because the commit and the plan do not change when a
+  local or overlay file does. It covers paths, contents, executable bits and symlink
+  targets. It leaves out `.git`, empty directories, and stages and images that nimbopacks
+  wrote into the project directory.
 
 ### Worked example: blockstax `hyperledger-fabric/peer`
 
@@ -397,8 +405,8 @@ nimbopacks build hyperledger-fabric/peer --arch x86_64
 nimbopacks build hyperledger-fabric/peer --stage packages --arch "$ARCH" -o stage-$ARCH
 # CI, one job after both, with the stage-* artifacts downloaded
 nimbopacks build hyperledger-fabric/peer --stage image --from stage-x86_64 --from stage-aarch64 \
-  --push --tag docker.io/nimbostack/hyperledger-fabric-peer:2.5.10
-nimbopacks update --check --sbom out/sbom-x86_64.spdx.json --sbom out/sbom-aarch64.spdx.json
+  -o out --push --tag docker.io/nimbostack/hyperledger-fabric-peer:2.5.10
+nimbopacks update hyperledger-fabric/peer --check --sbom out/sbom-x86_64.spdx.json --sbom out/sbom-aarch64.spdx.json
 ```
 
 ## Consequences
@@ -540,7 +548,7 @@ the docker-runner failure under SELinux (SP1). Neither blocks this design.
 - B2's table, row by row, including a subset violation and an unsupported host arch.
 - B6: a fake apko that reports a different digest fails the build. `--push` without
   `--tag` is an error.
-- C2: each rejection (commit, plan hash, duplicate arch, arch outside `image.archs`).
+- C2: each rejection (commit, plan hash, source hash, duplicate arch, arch outside `image.archs`).
 - `update` with two SBOMs reports per arch and exits with the worst severity.
 - Integration, network-gated in CI: fetch Fabric at the pinned commit, build `peer` as two
   native stages, merge them, push to a local registry, and check B6's digest equality,
