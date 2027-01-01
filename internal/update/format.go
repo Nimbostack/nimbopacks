@@ -94,13 +94,7 @@ func formatTable(r *types.UpdateReport, w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, header)
 	for _, p := range r.Packages {
-		fix := strings.Join(fixVersions(p), ", ")
-		if fix == "" {
-			fix = p.LatestVersion
-		}
-		if fix == "" || fix == p.CurrentVersion {
-			fix = "-"
-		}
+		fix := fixColumn(p)
 		kind := p.Type
 		if kind == "" {
 			kind = "-"
@@ -117,6 +111,36 @@ func formatTable(r *types.UpdateReport, w io.Writer) error {
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	return tw.Flush()
+}
+
+// fixColumn lists the fix versions of p once when they apply to all its CVEs,
+// and per CVE otherwise, so that a CVE without a fix never looks fixed.
+func fixColumn(p types.PackageUpdate) string {
+	if len(p.Fixes) == 0 {
+		if p.LatestVersion == "" || p.LatestVersion == p.CurrentVersion {
+			return "-"
+		}
+		return p.LatestVersion
+	}
+	shared := !slices.ContainsFunc(p.CVEs, func(cve string) bool {
+		return !slices.Equal(p.Fixes[cve], p.Fixes[p.CVEs[0]])
+	})
+	if shared {
+		fix := strings.Join(fixVersions(p), ", ")
+		if fix == "" || fix == p.CurrentVersion {
+			return "-"
+		}
+		return fix
+	}
+	perCVE := make([]string, 0, len(p.CVEs))
+	for _, cve := range p.CVEs {
+		fix := "none"
+		if len(p.Fixes[cve]) > 0 {
+			fix = strings.Join(p.Fixes[cve], ", ")
+		}
+		perCVE = append(perCVE, cve+": "+fix)
+	}
+	return strings.Join(perCVE, "; ")
 }
 
 func formatJSON(r *types.UpdateReport, w io.Writer) error {
