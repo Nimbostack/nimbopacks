@@ -3,9 +3,9 @@
 Notable changes, newest first. This project follows [semantic versioning](https://semver.org/);
 while the major version is 0, a change to the configuration surface is a minor bump.
 
-## Unreleased
+## 0.3.0 — 2027-01-02
 
-### Upgrading
+### Upgrading from 0.2
 
 **Security fixes that change behavior.** Each one closes an item in `docs/security/threat-model.md`.
 
