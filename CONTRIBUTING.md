@@ -2,6 +2,23 @@
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    cli["cmd/nimbopacks<br/>CLI"] --> pipeline["internal/pipeline<br/>orchestration"]
+    cli --> update["internal/update<br/>CVE scanning"]
+    cli --> toolchain["internal/toolchain<br/>pinned tools"]
+    update --> pipeline
+    pipeline --> config["internal/config<br/>loads and validates"]
+    pipeline --> source["internal/source<br/>upstream fetch"]
+    pipeline --> registry["internal/pack/registry"]
+    pipeline --> stage["internal/stage<br/>split builds"]
+    pipeline --> backend["pkg/backend/wolfi<br/>melange and apko"]
+    packs["pkg/packs/*<br/>one per language"] -->|"register in init()"| registry
+    cli --> templates["pkg/templates"]
+```
+
+Where things live:
+
 ```
 nimbopacks/
 ├── cmd/
@@ -13,6 +30,9 @@ nimbopacks/
 │   ├── cache/               # Build artifact cache
 │   ├── config/              # nimpack.yaml loader
 │   ├── pipeline/            # Orchestration: config → detect → plan → build
+│   ├── source/              # Fetches source.git in a sandbox
+│   ├── stage/               # Reads and writes --stage directories
+│   ├── toolenv/             # Environment of external tools (no secrets)
 │   ├── toolchain/           # Auto-download melange, apko, grype
 │   ├── update/              # CVE scanning (grype invocation, SBOM resolution)
 │   └── utils/               # Shared utilities (tlsutil)

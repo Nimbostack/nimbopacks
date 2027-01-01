@@ -1,73 +1,109 @@
+<div align="center">
+
 # nimbopacks
+
+**Turn source code into a minimal container image, with an SBOM and CVE scanning built in.**
 
 [![CI](https://github.com/Nimbostack/nimbopacks/actions/workflows/ci.yml/badge.svg)](https://github.com/Nimbostack/nimbopacks/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Nimbostack/nimbopacks/actions/workflows/codeql.yml/badge.svg)](https://github.com/Nimbostack/nimbopacks/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Nimbostack/nimbopacks/badge)](https://scorecard.dev/viewer/?uri=github.com/Nimbostack/nimbopacks)
 [![Go Report Card](https://goreportcard.com/badge/github.com/Nimbostack/nimbopacks)](https://goreportcard.com/report/github.com/Nimbostack/nimbopacks)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/Nimbostack/nimbopacks)](go.mod)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/go-1.24-00ADD8.svg)](https://go.dev)
 
-Minimal, reproducible OCI container images from source — with built-in SBOMs and CVE scanning.
+[Quick start](#quick-start) · [How it works](#how-it-works) · [CVE scanning](#cve-scanning) · [Security](#security) · [Commands](#command-reference) · [Samples](samples/README.md)
 
-Nimbopacks builds images using [melange](https://github.com/chainguard-dev/melange) (APK package builder) and [apko](https://github.com/chainguard-dev/apko) (image assembler) from the [Wolfi](https://github.com/wolfi-dev) ecosystem. Every build emits an SBOM, and CVE scanning is a first-class workflow — patching is just a rebuild against Wolfi's continuously-updated packages.
+</div>
 
-`nimpack.yaml` is the single source of truth. Detection generates it; builds always read it.
+Nimbopacks builds container images without a Dockerfile. You describe the application in one file,
+`nimpack.yaml`, or let nimbopacks generate it from your project. It then builds the image from
+[Wolfi](https://github.com/wolfi-dev) packages using [melange](https://github.com/chainguard-dev/melange)
+and [apko](https://github.com/chainguard-dev/apko).
 
-## Quick Start
+- **Small images.** They hold your application and the packages it needs, and run as a non-root user by default.
+- **An SBOM with every build,** one for each architecture.
+- **CVE scanning in the same tool,** for system packages and for the libraries inside your application.
+- **Six stacks:** .NET, Go, Java, Node.js, Python and static web sites, each with [working samples](samples/README.md).
+- **Isolated builds.** Build commands run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox
+  that cannot see your home directory or nimbopacks' environment variables.
+
+> **Status:** pre-1.0. The configuration can still change between minor versions; see the
+> [changelog](CHANGELOG.md) before you upgrade.
+
+## Quick start
+
+You need Linux with bubblewrap (`apt install bubblewrap` or `dnf install bubblewrap`). See
+[Requirements](#requirements) for macOS, WSL2 and Ubuntu 24.04.
 
 ```bash
-# Install
+# 1. Install nimbopacks, then its build tools (pinned versions, checked by SHA-256)
 go install github.com/Nimbostack/nimbopacks/cmd/nimbopacks@latest
-
-# Install build tools (one time)
 nimbopacks toolchain install
 
-# Scaffold config from a template
-nimbopacks init go
-
-# Or auto-detect and generate
+# 2. Generate nimpack.yaml from your project
+cd my-app
 nimbopacks init --detect
 
-# Build
-nimbopacks build
+# 3. Build, load and run
+nimbopacks build --tag my-app:dev -o output
+docker load -i output/image.tar                      # adds the architecture to the name
+docker run --rm -p 8080:8080 my-app:dev-amd64        # my-app:dev-arm64 on an arm64 machine
 
-# Push to a registry
-nimbopacks build --tag ghcr.io/myorg/myapp:v1.0.0 --push
-
-# Scan for CVEs (exit 1 in CI if any meet the threshold)
+# 4. Scan for CVEs
 nimbopacks update --check
-
-# "Patch" = rebuild to pull the latest fixed Wolfi packages
-nimbopacks build
 ```
 
-## How It Works
+No project at hand? Build a sample: `cd samples/go/rest && nimbopacks build`.
 
-```
-                  ┌──────────────────┐
- nimbopacks init  │   nimpack.yaml   │  ← single source of truth
-                  └────────┬─────────┘
-                           │
-                  ┌────────▼─────────┐
- nimbopacks build │  wolfi backend   │
-                  │  ┌─────┐ ┌────┐  │
-                  │  │mela-│ │apko│  │  ← melange builds APK,
-                  │  │nge  │ │    │  │    apko assembles image
-                  │  └──┬──┘ └─┬──┘  │
-                  └─────┼──────┼─────┘
-                        │      │
-                 APK package  OCI image + SBOM
+## How it works
+
+```mermaid
+flowchart LR
+    src["Your source code"] -->|"init --detect"| cfg["nimpack.yaml"]
+    tpl["Template"] -->|"init"| cfg
+
+    subgraph build ["nimbopacks build"]
+        direction LR
+        pack["Language pack<br/>plans the build"] --> melange["melange<br/>compiles in a sandbox"]
+        melange -->|"APK package"| apko["apko<br/>assembles the image"]
+    end
+
+    cfg --> pack
+    wolfi[("Wolfi packages")] --> melange
+    wolfi --> apko
+    apko --> image["OCI image"]
+    apko --> sbom["SBOM"]
+    image --> grype["grype<br/>scans for CVEs"]
+    sbom --> grype
 ```
 
-**Detection is a config generator, not the build path.** Builds always go through `nimpack.yaml`. This makes builds predictable and debuggable — you can always read the config to understand exactly what will happen.
+**`nimpack.yaml` is the single source of truth.** Detection only writes that file, and builds only read it, so
+the file always tells you what will be built. A small one looks like this:
+
+```yaml
+schema_version: "1"
+project:
+  name: my-app
+  version: 1.0.0
+build:
+  pack: golang
+image:
+  entrypoint: /usr/bin/my-app
+  packages:
+    - ca-certificates-bundle
+```
+
+Builds are not byte-for-byte reproducible yet: each one signs its packages with a new key, which changes the
+image digest. [ADR-0003](docs/adr/0003-dead-field-disposition.md) explains why.
 
 ## Templates
 
-Templates are opinionated starting configs for specific project types:
+`nimbopacks init <template>` writes a starting `nimpack.yaml`. `nimbopacks templates` lists them:
 
-```bash
-nimbopacks templates
+<details>
+<summary>All templates</summary>
 
+```
   dotnet:
     dotnet-blazor         .NET Blazor Web App (interactive server rendering)
     dotnet-grpc           .NET gRPC service (ASP.NET Core, HTTP/2)
@@ -99,72 +135,101 @@ nimbopacks templates
     web-static            Plain static HTML site with nginx
 ```
 
-## Samples
+</details>
 
-The [`samples/`](samples/) directory has a **working, buildable app for every
-template** plus showcases of the enterprise capabilities — CVE scanning &
-remediation, apko-native layering, and custom CA trust. Each sample is
-`cd`-and-`nimbopacks build`-able with a README walking through build/run/view.
+Each template has a working application in [`samples/`](samples/README.md).
 
-```bash
-cd samples/go/rest && nimbopacks build
-docker run --rm -p 8080:8080 go-rest-sample
-```
+## Pushing images
 
-See [samples/README.md](samples/README.md) for the full index across .NET, Go,
-Java, Node.js, Python, and static-web stacks.
-
-## Pushing Images
-
-The `--tag` flag sets the full image reference; `--push` pushes it with apko, using your
-`docker login` credentials. `--push` always needs `--tag`:
+`--push` sends the image to the registry in `--tag`, using your `docker login` credentials:
 
 ```bash
-# Push to GitHub Container Registry
 nimbopacks build --tag ghcr.io/myorg/myapp:v1.2.3 --push
 
-# Push to Docker Hub
-nimbopacks build --tag myorg/myapp:latest --push
-
-# Push to a private registry (with custom CA cert)
-nimbopacks build \
-  --tag registry.internal/myapp:v1.0.0 \
-  --push \
-  --ca-cert /path/to/ca.pem
-
-# Build locally only (no push) — saves tarball to output/
-nimbopacks build --tag myapp:dev
+# A registry with a private certificate authority
+nimbopacks build --tag registry.internal/myapp:v1.0.0 --push --ca-cert /path/to/ca.pem
 ```
 
-Without `--tag`, the image is tagged `<project-name>:latest`.
+`--push` always needs `--tag`, so a `nimpack.yaml` can never choose where your image goes. Without `--tag`, a
+local build is tagged `<project-name>:latest`.
 
-## Multi-Architecture Images
+## CVE scanning
+
+`nimbopacks update` builds the image and scans it with [grype](https://github.com/anchore/grype). It scans the
+SBOM for system packages and the image for the libraries inside your application, because each finds what the
+other misses.
+
+```mermaid
+flowchart LR
+    scan["nimbopacks<br/>update --check"] --> q{"CVE at or above<br/>--fail-on?"}
+    q -->|"No"| ok["Exit 0<br/>ship it"]
+    q -->|"Yes"| fail["Exit 1<br/>CI stops"]
+    fail -->|"System package"| rebuild["Rebuild to get<br/>the fix from Wolfi"]
+    fail -->|"Application library"| deps["Update your<br/>dependency"]
+    fail -->|"Does not affect you"| triage["Record it in<br/>.grype.yaml"]
+```
+
+```bash
+nimbopacks update                               # report only, always exits 0 after a scan
+nimbopacks update --check                       # fail on high and critical
+nimbopacks update --check --fail-on critical    # fail on critical only
+nimbopacks update --check --format sarif -o results.sarif    # for GitHub Code Scanning
+
+# Scan an existing build. Pass both; repeat --sbom for each architecture.
+nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
+```
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No CVE at or above the threshold |
+| `1` | At least one CVE at or above the threshold (`--check` only) |
+| `2` | The scan or the configuration failed |
+
+**What a clean result means:** grype recognized no vulnerable package. Statically linked C code and JavaScript
+bundled into one file carry no package information, so they cannot be checked.
+
+**Triage.** A `.grype.yaml` in the project root is used automatically. It may only choose which findings count,
+for example with `ignore`, `exclude` or `vex-documents`; other grype settings in it are ignored with a warning.
+Put those in your own file outside the project and pass it with `--grype-config`.
+
+| Variable | Use |
+|---|---|
+| `NIMBOPACKS_FAIL_ON` | Default for `--fail-on` |
+| `NIMBOPACKS_FORMAT` | Default for `--format` |
+| `NIMBOPACKS_GRYPE_CONFIG` | Default for `--grype-config` |
+| `NIMBOPACKS_GRYPE_DB_CACHE` | Directory for grype's database, to cache it in CI |
+
+## Multi-architecture images
 
 ```yaml
 image:
   archs: [x86_64, aarch64]   # default: the architecture of the build machine
 ```
 
-`nimbopacks build` then builds both into one image. The foreign architecture runs under
-qemu (`qemu-user-static`), which is slow for large projects. To avoid emulation, build
-each one on its own machine and combine them:
+`nimbopacks build` then puts both in one image. The foreign architecture runs under emulation
+(`qemu-user-static`), which is slow for large projects. To avoid that, build each on its own machine:
+
+```mermaid
+flowchart LR
+    cfg["Same nimpack.yaml<br/>and source"] --> a["x86_64 machine<br/>--stage packages"]
+    cfg --> b["arm64 machine<br/>--stage packages"]
+    a -->|"stage-x86_64"| m["Any machine<br/>--stage image"]
+    b -->|"stage-aarch64"| m
+    m --> r["One image,<br/>both architectures"]
+```
 
 ```bash
-nimbopacks build --stage packages --arch x86_64  -o stage-x86_64    # on an x86_64 machine
-nimbopacks build --stage packages --arch aarch64 -o stage-aarch64   # on an arm64 machine
+nimbopacks build --stage packages --arch x86_64  -o stage-x86_64     # on x86_64
+nimbopacks build --stage packages --arch aarch64 -o stage-aarch64    # on arm64
 nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64 \
   --tag ghcr.io/myorg/myapp:v1.2.3 --push
 ```
 
-Every command needs the same source files: the last one refuses stages that were built from
-different ones. Files generated in the project directory between the commands count too.
+Every command needs the same configuration and source files, and nimbopacks refuses stages that differ. Files
+generated in the project directory between the commands count too. It cannot tell whether someone replaced the
+packages themselves, so move stage directories only through storage you trust.
 
-A stage directory is trusted as it is, so move it only through storage you trust.
-
-melange unpacks its build environment in the temporary directory. If a build fails with
-"disk quota exceeded" or "no space left", set `TMPDIR` to a directory on a larger disk.
-
-## Building Upstream Source
+## Building upstream source
 
 To package a project that lives in another repository, pin its commit:
 
@@ -177,17 +242,32 @@ source:
   overlay: overlay/                                   # optional; local files copied on top
 ```
 
-The commit is fetched by `git` inside bubblewrap. `.git` is removed afterwards; build
-commands can read `$NIMBOPACKS_SOURCE_COMMIT`, `$NIMBOPACKS_SOURCE_URL` and
-`$NIMBOPACKS_SOURCE_REF` instead.
+```mermaid
+sequenceDiagram
+    participant N as nimbopacks
+    participant S as git in a sandbox
+    participant H as Git host
+    participant B as Build
+
+    N->>N: Check the URL and the allowed hosts
+    N->>S: Fetch this commit
+    S->>H: HTTPS only, no redirects
+    H-->>S: Source at the pinned commit
+    S-->>N: Checkout
+    N->>N: Refuse links that leave the tree, remove .git
+    N->>N: Copy the overlay on top
+    N->>B: Build as usual
+```
+
+Build commands can read `$NIMBOPACKS_SOURCE_COMMIT`, `$NIMBOPACKS_SOURCE_URL` and `$NIMBOPACKS_SOURCE_REF`.
 
 | Variable | Use |
 |---|---|
 | `NIMBOPACKS_SOURCE_HOSTS` | Comma-separated hosts that may be fetched from. Set it in any CI that builds pull requests. |
-| `NIMBOPACKS_SOURCE_TOKEN` | Token for a private repository. Sent only to the hosts listed above, and not visible to the build. |
+| `NIMBOPACKS_SOURCE_TOKEN` | Token for a private repository. Sent only to the hosts above, and not visible to the build. |
 | `NIMBOPACKS_SOURCE_USER` | User name for the token (default `x-access-token`) |
 
-## Monorepo Support
+## Monorepos
 
 For .NET solutions, or any multi-project setup:
 
@@ -204,43 +284,107 @@ artifacts:
     dest: /app/worker
 ```
 
-## CVE Scanning
+## Security
 
-`nimbopacks update` scans the build with [grype](https://github.com/anchore/grype): the SBOM for
-system packages, and the image for the libraries inside your application. System packages are
-fixed by a rebuild, because Wolfi ships patches continuously. Libraries are fixed by updating
-your application's dependencies.
+A `nimpack.yaml` can come from someone you do not trust, such as the author of a pull request. This is what
+stands between it and your machine:
 
-"No CVEs found" means grype recognized no vulnerable package. Statically linked C code and
-JavaScript bundled into one file carry no package information, so they cannot be checked.
+```mermaid
+flowchart LR
+    subgraph untrusted ["Untrusted: comes with the repository"]
+        cfg["nimpack.yaml"]
+        code["Source and<br/>dependencies"]
+        policy[".grype.yaml"]
+    end
 
-```bash
-# Scan and print findings (non-blocking, always exits 0)
-nimbopacks update
+    subgraph guard ["What nimbopacks does with it"]
+        check["Validates it and keeps<br/>paths inside the project"]
+        sandbox["Runs build commands in a<br/>sandbox without your files"]
+        triage["Reads triage<br/>settings only"]
+    end
 
-  🔴 openssl                  → 3.2.1-r1     CVE-2024-0727
-  🟠 ca-certificates-bundle   → 20240226-r0  CVE-2024-0567
+    subgraph trusted ["What stays under your control"]
+        target["Where the image is pushed<br/>(only --tag)"]
+        secrets["Your secrets and<br/>home directory"]
+        files["Files outside<br/>the project"]
+    end
 
-# CI gate: exit 1 if any finding is at/above the threshold (default: high)
-nimbopacks update --check
-nimbopacks update --check --fail-on critical
-
-# SARIF for GitHub Code Scanning
-nimbopacks update --check --format sarif -o results.sarif
-
-# Scan an existing build. Pass both: each finds what the other misses.
-# For a multi-architecture image, repeat --sbom for each one.
-nimbopacks update --check --image ./output/image.tar --sbom ./output/sbom-x86_64.spdx.json
-
-# Triage false positives with a grype policy (.grype.yaml in the project root is
-# auto-detected; --grype-config points at a non-default location)
-nimbopacks update --check --grype-config path/to/policy.yaml
+    cfg --> check
+    code --> sandbox
+    policy --> triage
+    check -.-x|"cannot choose"| target
+    sandbox -.-x|"cannot read"| secrets
+    triage -.-x|"cannot write"| files
 ```
 
-**Exit codes:** `0` clean · `1` CVEs at/above threshold · `2` tool/config error.
-**Env vars:** `NIMBOPACKS_FAIL_ON`, `NIMBOPACKS_FORMAT`, `NIMBOPACKS_GRYPE_CONFIG`, `NIMBOPACKS_GRYPE_DB_CACHE` (CI caching).
+**What it does not protect against**
 
-## Command Reference
+- **Network access.** Build commands can reach the internet, your local network and services on `localhost`,
+  because dependencies must be downloaded. Build untrusted code on a machine that cannot reach anything private.
+- **`--runner docker`.** It runs builds under the host's Docker daemon, which is a weaker boundary.
+- **The code itself.** A malicious dependency ends up in your image like any other. Scanning finds known
+  vulnerabilities, not backdoors.
+
+**When building untrusted pull requests:** use a fresh, isolated runner, set `NIMBOPACKS_SOURCE_HOSTS`, and do
+not set a source token or log in to a registry there.
+
+The [threat model](docs/security/threat-model.md) lists every known risk, including the open ones. Please report
+vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+
+## Using it in CI
+
+```yaml
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Install nimbopacks
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 blocks the user namespaces that bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          go install github.com/Nimbostack/nimbopacks/cmd/nimbopacks@latest
+          nimbopacks toolchain install
+      - name: Scan
+        run: nimbopacks update --check --format sarif -o results.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('results.sarif') != ''
+        with:
+          sarif_file: results.sarif
+      - name: Build and push
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          nimbopacks build --tag "ghcr.io/myorg/myapp:${{ github.sha }}" --push
+```
+
+For real pipelines, pin nimbopacks to a version and the actions to commit hashes.
+
+### Container image
+
+Each release also publishes an image with nimbopacks and its tools:
+
+```bash
+docker run --rm --privileged -v "$PWD:/src" -w /src ghcr.io/nimbostack/nimbopacks:latest build
+```
+
+It needs `--privileged`, because containers normally may not create the sandbox that builds run in. That gives
+the container full control of the host, so do not use it for code you do not trust. Verify its signature first:
+
+```bash
+cosign verify ghcr.io/nimbostack/nimbopacks:latest \
+  --certificate-identity-regexp="^https://github.com/Nimbostack/nimbopacks/.github/workflows/release.yml@" \
+  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+```
+
+## Command reference
 
 | Command | Description |
 |---|---|
@@ -262,72 +406,24 @@ nimbopacks update --check --grype-config path/to/policy.yaml
 | `nimbopacks toolchain remove` | Remove managed toolchain |
 | `nimbopacks version` | Print version |
 
-## Prerequisites
+Run any command with `--help` for its flags.
 
-Nimbopacks manages its own toolchain — `nimbopacks toolchain install`
-auto-downloads melange, apko, and grype (see the `toolchain` commands above).
-Builds run melange in a bubblewrap sandbox. Where bubblewrap is unavailable
-(macOS, WSL2 without it), the build fails and says how to fix it; pass
-`--runner docker` to build under the Docker daemon instead, which is a weaker
-isolation boundary. You can also install the tools manually:
-[melange](https://github.com/chainguard-dev/melange),
-[apko](https://github.com/chainguard-dev/apko),
-[grype](https://github.com/anchore/grype).
+## Requirements
 
-## Using the Container Image
+| System | Setup |
+|---|---|
+| Linux | Install bubblewrap |
+| Ubuntu 24.04 | Also allow user namespaces: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
+| macOS, or WSL2 without bubblewrap | Use `--runner docker`, which isolates builds less |
+| Building for another architecture | Install `qemu-user-static` |
 
-Every release publishes a pre-built OCI image to GitHub Container Registry. The image ships nimbopacks together with its full toolchain — melange, apko, grype, and bash — so no separate install step is needed.
-
-```bash
-# Pull the latest release
-docker pull ghcr.io/nimbostack/nimbopacks:latest
-
-# Run a build against your project directory
-docker run --rm \
-  -v $(pwd):/src \
-  -w /src \
-  ghcr.io/nimbostack/nimbopacks:latest \
-  build
-
-# Check for CVEs
-docker run --rm \
-  -v $(pwd):/src \
-  -w /src \
-  ghcr.io/nimbostack/nimbopacks:latest \
-  update --check
-
-# Pin to a specific version
-docker pull ghcr.io/nimbostack/nimbopacks:v0.1.0
-```
-
-**CI example (GitHub Actions):**
-
-```yaml
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/nimbostack/nimbopacks:latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: nimbopacks build --tag ghcr.io/myorg/myapp:${{ github.ref_name }} --push
-      - run: nimbopacks update --check --format sarif -o results.sarif
-      - uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: results.sarif
-```
-
-All release images are keyless-signed with [cosign](https://github.com/sigstore/cosign). Verify before running:
-
-```bash
-cosign verify ghcr.io/nimbostack/nimbopacks:latest \
-  --certificate-identity-regexp="https://github.com/Nimbostack/nimbopacks/.github/workflows/release.yml" \
-  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
-```
+**"Disk quota exceeded" or "no space left"?** melange unpacks its build environment in the temporary directory.
+Set `TMPDIR` to a directory on a larger disk.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a new language pack or template requires one new file each.
+Contributions are welcome. A new template is one YAML file, and a new language pack is one Go file plus an
+import. Start with [CONTRIBUTING.md](CONTRIBUTING.md); design decisions are in [`docs/adr`](docs/adr/README.md).
 
 ## Acknowledgements
 
@@ -337,3 +433,7 @@ Nimbopacks builds on top of excellent open source tools:
 - **[apko](https://github.com/chainguard-dev/apko)** — OCI image assembler from APK packages, by [Chainguard](https://chainguard.dev)
 - **[grype](https://github.com/anchore/grype)** — vulnerability scanner for container images and SBOMs, by [Anchore](https://anchore.com)
 - **[Wolfi](https://github.com/wolfi-dev/os)** — supply chain-hardened Linux undistro, by [Chainguard](https://chainguard.dev)
+
+## License
+
+[Apache License 2.0](LICENSE)
