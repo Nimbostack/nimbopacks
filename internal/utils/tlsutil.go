@@ -131,6 +131,22 @@ func caDirFiles(srcDir, dir string) ([][2]string, error) {
 // mitigation 1). Content validation (mitigation 2) still applies to
 // whatever this lets through.
 func containedPath(srcDir, path, field string) (string, error) {
+	resolved, err := ContainedPath(srcDir, path, field)
+	if errors.Is(err, ErrOutsideProject) {
+		return "", fmt.Errorf("%w. nimpack.yaml may only name CA files inside the project; "+
+			"for a CA elsewhere on this machine, pass --ca-cert or set NIMBOPACKS_CA_CERT", err)
+	}
+	return resolved, err
+}
+
+// ErrOutsideProject is returned by ContainedPath for a path that leaves the
+// project directory.
+var ErrOutsideProject = errors.New("resolves outside the project directory")
+
+// ContainedPath resolves path (relative to srcDir, or absolute), following
+// every symlink, and returns it only if the result is inside srcDir. field
+// names the config key in errors.
+func ContainedPath(srcDir, path, field string) (string, error) {
 	root, err := filepath.Abs(srcDir)
 	if err != nil {
 		return "", err
@@ -148,8 +164,7 @@ func containedPath(srcDir, path, field string) (string, error) {
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("%s: %q resolves outside the project directory. nimpack.yaml may only name CA files inside the project; "+
-			"for a CA elsewhere on this machine, pass --ca-cert or set NIMBOPACKS_CA_CERT", field, path)
+		return "", fmt.Errorf("%s: %q %w", field, path, ErrOutsideProject)
 	}
 	return resolved, nil
 }
@@ -223,6 +238,50 @@ func NewTLSConfig(srcDir string, cfg types.TLSConfig) (*tls.Config, error) {
 	}
 
 	return &tls.Config{RootCAs: pool}, nil
+}
+
+// systemBundles are the usual locations of the host's CA bundle, in the order
+// Go's crypto/x509 looks for them, plus macOS.
+var systemBundles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/ca-bundle.pem",
+	"/etc/pki/tls/cacert.pem",
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+	"/etc/ssl/cert.pem",
+}
+
+// WriteHostBundle writes the host's CA roots followed by the custom CAs to
+// path, for tools run on the host whose CA setting replaces the default trust
+// store instead of adding to it (git's http.sslCAInfo, SSL_CERT_FILE). Giving
+// them only the custom CAs would make every public host untrusted, which is
+// the threat-model TLS-2 mistake. It returns false, and writes nothing, when
+// no custom CAs are configured.
+func WriteHostBundle(path, srcDir string, cfg types.TLSConfig) (bool, error) {
+	if !cfg.HasCustomCAs() {
+		return false, nil
+	}
+	custom, err := LoadCACerts(srcDir, cfg)
+	if err != nil {
+		return false, err
+	}
+	if len(custom) == 0 {
+		return false, nil
+	}
+	var bundle []byte
+	for _, p := range systemBundles {
+		data, err := os.ReadFile(p) // #nosec G304 -- fixed list above
+		if err == nil && len(data) > 0 {
+			bundle = append(data, '\n')
+			break
+		}
+	}
+	bundle = append(bundle, custom...)
+	// #nosec G703 -- path is a fixed name in the per-build work dir, chosen by the caller, not by nimpack.yaml
+	if err := os.WriteFile(path, bundle, 0o600); err != nil {
+		return false, fmt.Errorf("writing CA bundle: %w", err)
+	}
+	return true, nil
 }
 
 // MelangeEnvVars returns environment variables that tell melange's

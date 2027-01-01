@@ -213,3 +213,34 @@ func TestFormat_UnknownFormat(t *testing.T) {
 		t.Error("expected error for unknown format")
 	}
 }
+
+func TestFormatTable_FixPerCVE(t *testing.T) {
+	cases := []struct {
+		name   string
+		latest string
+		cves   []string
+		fixes  map[string][]string
+		want   string
+	}{
+		{"common fix", "2", []string{"GO-1", "GO-2"}, map[string][]string{"GO-1": {"2"}, "GO-2": {"2"}}, "GO-1, GO-2  2  "},
+		{"one unfixed", "", []string{"GO-1", "GO-2"}, map[string][]string{"GO-1": {"2"}}, "GO-1, GO-2  GO-1: 2; GO-2: none  "},
+		{"different fixes", "", []string{"GO-1", "GO-2"}, map[string][]string{"GO-1": {"2"}, "GO-2": {"3", "4"}}, "GO-1, GO-2  GO-1: 2; GO-2: 3, 4  "},
+		{"same release lines", "", []string{"GO-1", "GO-2"}, map[string][]string{"GO-1": {"2", "3"}, "GO-2": {"2", "3"}}, "GO-1, GO-2  2, 3  "},
+		{"none fixed", "", []string{"GO-1", "GO-2"}, nil, "GO-1, GO-2  -  "},
+		{"fix is the current version", "1", []string{"GO-1"}, nil, "GO-1  -  "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := types.PackageUpdate{Package: "lib", CurrentVersion: "1", LatestVersion: tc.latest, Severity: "High", CVEs: tc.cves, Fixes: tc.fixes}
+			var buf bytes.Buffer
+			if err := Format(makeReport(pkg), "table", &buf); err != nil {
+				t.Fatal(err)
+			}
+			// Column padding depends on the header, so compare single-spaced.
+			squeeze := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+			if got := squeeze(buf.String()); !strings.Contains(got, squeeze("HIGH "+tc.want+" -")) {
+				t.Errorf("want %q in:\n%s", tc.want, buf.String())
+			}
+		})
+	}
+}

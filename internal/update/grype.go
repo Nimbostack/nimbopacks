@@ -3,6 +3,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,20 +13,22 @@ import (
 	"path/filepath"
 
 	"github.com/Nimbostack/nimbopacks/internal/toolchain"
+	"github.com/Nimbostack/nimbopacks/internal/toolenv"
 )
 
 // ScanType identifies the kind of input to pass to grype.
 type ScanType string
 
 const (
-	ScanSBOM       ScanType = "sbom"
-	ScanOCIArchive ScanType = "oci-archive"
+	ScanSBOM          ScanType = "sbom"
+	ScanDockerArchive ScanType = "docker-archive"
 )
 
 // ScanInput describes what grype should scan.
 type ScanInput struct {
 	Type ScanType
 	Path string
+	Arch string // label for reports; not passed to grype
 }
 
 // String returns the grype-format target string (e.g. "sbom:/path/to/sbom.json").
@@ -65,14 +68,15 @@ type GrypeArtifact struct {
 	Type    string `json:"type"` // "apk", "deb", "rpm", etc.
 }
 
-// execGrype is the grype command executor. Overridden in tests.
-var execGrype = func(ctx context.Context, args []string, env []string) ([]byte, error) {
+// execGrype runs grype in dir. Overridden in tests.
+var execGrype = func(ctx context.Context, dir string, args, env []string) ([]byte, error) {
 	grype := grypePath()
 	if grype == "" {
 		return nil, errors.New("grype not found; run `nimbopacks toolchain install`")
 	}
 	cmd := exec.CommandContext(ctx, grype, args...) // #nosec G204 -- grype is the managed or PATH grype binary; args go to execve, not a shell
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Dir = dir
+	cmd.Env = toolenv.Scan(env...)
 	return cmd.Output()
 }
 
@@ -88,38 +92,64 @@ func grypePath() string {
 	return ""
 }
 
+// GrypeOptions says how to run grype. Relative paths are relative to the
+// current directory.
+type GrypeOptions struct {
+	// Dir is the directory grype runs in. grype reads a .grype.yaml there, so
+	// it must not be the project (see resolvePolicy).
+	Dir string
+	// Config is a policy file to use instead of the one grype finds.
+	Config string
+	// DBCachePath overrides GRYPE_DB_CACHE_DIR.
+	DBCachePath string
+}
+
 // RunGrype invokes grype against the given scan input and returns the parsed matches.
-//
-//   - grypeConfig: path to a .grype.yaml policy file. Empty = grype uses its default discovery.
-//   - dbCachePath: overrides GRYPE_DB_CACHE_DIR. Empty = grype default (~/.cache/grype).
-func RunGrype(ctx context.Context, input ScanInput, grypeConfig, dbCachePath string) ([]GrypeMatch, error) {
-	args := []string{
-		input.String(),
-		"--output", "json",
-		"--quiet",
-	}
-	if grypeConfig != "" {
-		args = append(args, "--config", grypeConfig)
-	}
-
-	var env []string
-	if dbCachePath != "" {
-		env = append(env, "GRYPE_DB_CACHE_DIR="+dbCachePath)
-	}
-
-	out, err := execGrype(ctx, args, env)
-	if err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-			return nil, fmt.Errorf("grype: %w", err)
+func RunGrype(ctx context.Context, input ScanInput, opts GrypeOptions) ([]GrypeMatch, error) {
+	// grype runs in another directory, so every path must be absolute.
+	for _, p := range []*string{&input.Path, &opts.Config, &opts.DBCachePath} {
+		if *p == "" {
+			continue
 		}
-		// exit code 1 means vulnerabilities found — continue to parse output
+		abs, err := filepath.Abs(*p)
+		if err != nil {
+			return nil, err
+		}
+		*p = abs
 	}
 
+	args := []string{input.String(), "--output", "json"}
+	if opts.Config != "" {
+		args = append(args, "--config", opts.Config)
+	}
+	var env []string
+	if opts.DBCachePath != "" {
+		env = append(env, "GRYPE_DB_CACHE_DIR="+opts.DBCachePath)
+	}
+
+	out, runErr := execGrype(ctx, opts.Dir, args, env)
 	var result GrypeOutput
-	if err := json.Unmarshal(out, &result); err != nil {
-		return nil, fmt.Errorf("parsing grype output: %w", err)
-	}
+	parseErr := json.Unmarshal(out, &result)
+	complete := parseErr == nil && result.Matches != nil
 
+	if runErr != nil {
+		// A policy with fail-on-severity makes grype exit non-zero after
+		// writing a complete report. Anything less is a failed scan, and must
+		// never be read as "no CVEs".
+		var exitErr *exec.ExitError
+		if !errors.As(runErr, &exitErr) {
+			return nil, fmt.Errorf("grype: %w", runErr)
+		}
+		if !complete {
+			return nil, fmt.Errorf("grype: %w: %s", runErr, bytes.TrimSpace(exitErr.Stderr))
+		}
+		return result.Matches, nil
+	}
+	if parseErr != nil {
+		return nil, fmt.Errorf("parsing grype output: %w", parseErr)
+	}
+	if !complete {
+		return nil, errors.New("grype's output has no list of matches")
+	}
 	return result.Matches, nil
 }

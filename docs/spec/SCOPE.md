@@ -138,7 +138,7 @@ artifact.
 | `auto_check` | `bool` | no | comment says `true`; **zero value is `false`** | **Nothing.** No production code reads it. CI behaviour is driven by the `--check` flag. Note the asymmetry with `tls.inject_into_image`, which correctly uses `*bool` to express "unset". | ⚠️ (parse-only, `types_test.go:28`) |
 | `repositories` | `[]string` | no | `nil` | **Nothing.** No code reads it. | ❌ |
 | `pinned` | `[]string` | no | `nil` | **Annotation only.** Sets `PackageUpdate.Pinned` on the report (`update.go:133`). It does **not** suppress the finding and `MeetsThreshold` ignores it (`update.go:218`), so a pinned package still fails `update --check`. The struct comment says "Pinned packages won't be updated automatically", which is not what happens. Format: `pkg` (all versions) or `pkg=version`. | ✅ |
-| `grype_config` | `string` | no | `""` → grype's own discovery | Path to a grype policy file; CLI flag and `NIMBOPACKS_GRYPE_CONFIG` win over it (`update.go:52`) | ✅ |
+| `grype_config` | `string` | no | `""` → grype's own discovery | Path to a grype policy file, relative to the project directory and inside it; only triage settings are read from it; CLI flag and `NIMBOPACKS_GRYPE_CONFIG` win over it (`update.go:52`) | ✅ |
 
 Gap: `--fail-on` (the threshold that drives the public exit-code contract) has
 **no nimpack.yaml field**. It is CLI/env only. Decide whether v1 adds

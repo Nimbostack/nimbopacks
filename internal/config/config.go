@@ -82,19 +82,37 @@ func Validate(cfg *types.NimpackConfig) error {
 		return errors.New("tls.insecure: true is not implemented and must not be relied upon; nimbopacks never disables TLS verification. " +
 			"Remove the key, and use tls.ca_cert_paths or --ca-cert to trust a private CA")
 	}
+	if err := validateSource(cfg.Source); err != nil {
+		return err
+	}
+	// An explicit empty list is not "absent": it asks for an image for nothing.
+	if cfg.Image.Archs != nil && len(cfg.Image.Archs) == 0 {
+		return errors.New("image.archs is empty; list at least one architecture, or remove the key to build for the host's own")
+	}
+	if err := ValidateArchs("image.archs", cfg.Image.Archs); err != nil {
+		return err
+	}
 	return validateLayering(cfg.Image.Layering)
 }
 
 // ValidateProject runs Validate and then checks the config against the
-// project in srcDir: every tls.ca_cert_paths entry and tls.ca_dir_path must
-// resolve inside it (threat-model CFG-1, mitigation 1). Build and update call
+// project in srcDir: every tls.ca_cert_paths entry, tls.ca_dir_path and
+// source.overlay must resolve inside it (threat-model CFG-1, mitigation 1). Build and update call
 // it right after Load, before the CLI's own --ca-cert path is merged in,
 // since that path is the operator's and may be anywhere.
 func ValidateProject(srcDir string, cfg *types.NimpackConfig) error {
 	if err := Validate(cfg); err != nil {
 		return err
 	}
-	return tlsutil.CheckCAPaths(srcDir, cfg.TLS)
+	if err := tlsutil.CheckCAPaths(srcDir, cfg.TLS); err != nil {
+		return err
+	}
+	if cfg.Source != nil && cfg.Source.Overlay != "" {
+		if _, err := OverlayDir(srcDir, cfg.Source.Overlay); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateLayering enforces ADR-0004 A10 and A11 on the image.layering block.

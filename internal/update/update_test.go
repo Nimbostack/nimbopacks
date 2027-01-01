@@ -213,7 +213,7 @@ func TestCheck_ValidatesConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "nimpack.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Check(t.Context(), CheckOptions{SourceDir: dir, SBOMPath: filepath.Join(dir, "sbom.json")})
+	_, err := Check(t.Context(), CheckOptions{SourceDir: dir, SBOMPaths: []string{filepath.Join(dir, "sbom.json")}})
 	if err == nil || !strings.Contains(err.Error(), "tls.insecure") {
 		t.Fatalf("want the tls.insecure validation error, got %v", err)
 	}

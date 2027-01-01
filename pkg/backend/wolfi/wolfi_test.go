@@ -1,7 +1,12 @@
 package wolfi
 
 import (
+	"archive/tar"
+	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,68 +32,6 @@ func TestBackend_Available_ReturnsBool(t *testing.T) {
 	// have melange/apko. Verify the contract: if unavailable, reason must be set.
 	if !ok && reason == "" {
 		t.Error("Available() = false with empty reason; reason must explain why")
-	}
-}
-
-func TestFindApkoSBOM_Found(t *testing.T) {
-	dir := t.TempDir()
-	// apko writes sbom-<arch>.spdx.json for the arch-specific SBOM.
-	if err := os.WriteFile(filepath.Join(dir, "sbom-x86_64.spdx.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Also write the index file, which should be skipped.
-	if err := os.WriteFile(filepath.Join(dir, "sbom-index.spdx.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	got := findApkoSBOM(dir)
-	if got == "" {
-		t.Fatal("findApkoSBOM returned empty, expected path to sbom-x86_64.spdx.json")
-	}
-	if strings.Contains(got, "sbom-index.spdx.json") {
-		t.Errorf("findApkoSBOM returned index file %q; should return arch-specific SBOM", got)
-	}
-	if !strings.HasSuffix(got, "sbom-x86_64.spdx.json") {
-		t.Errorf("findApkoSBOM = %q, want path ending in sbom-x86_64.spdx.json", got)
-	}
-}
-
-func TestFindApkoSBOM_Empty(t *testing.T) {
-	dir := t.TempDir()
-	got := findApkoSBOM(dir)
-	if got != "" {
-		t.Errorf("findApkoSBOM on empty dir = %q, want empty string", got)
-	}
-}
-
-func TestFindApkoSBOM_IndexOnly(t *testing.T) {
-	dir := t.TempDir()
-	// Only the index file — no arch-specific SBOM.
-	if err := os.WriteFile(filepath.Join(dir, "sbom-index.spdx.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got := findApkoSBOM(dir)
-	if got != "" {
-		t.Errorf("findApkoSBOM with index-only = %q, want empty string", got)
-	}
-}
-
-func TestBuiltArch_Found(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "x86_64"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	got := builtArch(dir)
-	if got != "x86_64" {
-		t.Errorf("builtArch = %q, want %q", got, "x86_64")
-	}
-}
-
-func TestBuiltArch_Empty(t *testing.T) {
-	dir := t.TempDir()
-	got := builtArch(dir)
-	if got != "" {
-		t.Errorf("builtArch on empty dir = %q, want empty string", got)
 	}
 }
 
@@ -170,5 +113,213 @@ func TestBuildPackageRefusesDockerFallback(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(workDir); len(entries) != 0 {
 		t.Errorf("BuildPackage wrote %d entries before failing", len(entries))
+	}
+}
+
+// toolCall is one command recorded by fakeTools.
+type toolCall struct {
+	env  []string
+	args []string // args[0] is the tool
+}
+
+const fakeIndex = `{"schemaVersion":2}`
+
+// fakeTools replaces melange and apko. Its apko writes the tarball and SBOMs a
+// real one would, and publish reports pushed ("" = the matching digest).
+func fakeTools(t *testing.T, pushed string) *[]toolCall {
+	t.Helper()
+	orig := runTool
+	t.Cleanup(func() { runTool = orig })
+	calls := &[]toolCall{}
+	runTool = func(_ context.Context, env []string, stdout io.Writer, name string, args ...string) error {
+		*calls = append(*calls, toolCall{env, append([]string{name}, args...)})
+		if name != "apko" {
+			return nil
+		}
+		flag := func(name string) string { return args[slices.Index(args, name)+1] }
+		if args[0] == "publish" {
+			digest := pushed
+			if digest == "" {
+				digest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(fakeIndex)))
+			}
+			fmt.Fprintln(stdout, args[2]+"@"+digest)
+			return nil
+		}
+		f, err := os.Create(args[3])
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		tw := tar.NewWriter(f)
+		if err := tw.WriteHeader(&tar.Header{Name: "index.json", Size: int64(len(fakeIndex)), Mode: 0o644}); err != nil {
+			return err
+		}
+		if _, err := tw.Write([]byte(fakeIndex)); err != nil {
+			return err
+		}
+		for arch := range strings.SplitSeq(flag("--arch"), ",") {
+			if err := os.WriteFile(filepath.Join(flag("--sbom-path"), "sbom-"+arch+".spdx.json"), []byte("{}"), 0o644); err != nil {
+				return err
+			}
+		}
+		return tw.Close()
+	}
+	return calls
+}
+
+func assemble(t *testing.T, opts backend.ImageOpts, archs ...string) (*backend.ImageResult, error) {
+	t.Helper()
+	opts.OutputDir = t.TempDir()
+	return (&Backend{}).AssembleImage(t.Context(), &types.BuildPlan{}, &backend.BuildResult{
+		PackagesDir:    filepath.Join(t.TempDir(), "packages"),
+		PublicKeyPaths: []string{"/k/a.rsa.pub", "/k/b.rsa.pub"},
+		Archs:          archs,
+	}, opts)
+}
+
+func TestBuildPackage_OneRunPerArch(t *testing.T) {
+	stubLookPath(t, "bwrap")
+	setHost(t, "darwin", "arm64", nil) // no emulation check
+	calls := fakeTools(t, "")
+	work := t.TempDir()
+	res, err := (&Backend{}).BuildPackage(t.Context(), &types.BuildPlan{}, backend.BuildOpts{
+		WorkDir: work, SourceDir: t.TempDir(), Archs: []string{"x86_64", "aarch64"},
+		Env: map[string]string{"B": "2", "A": "1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range *calls {
+		got = append(got, c.args[1]+" "+c.args[len(c.args)-1])
+	}
+	key := filepath.Join(work, "melange-x86_64-aarch64.rsa")
+	if want := []string{"keygen " + key, "build x86_64", "build aarch64"}; !slices.Equal(got, want) {
+		t.Errorf("commands = %v, want %v", got, want)
+	}
+	if !slices.Equal(res.Archs, []string{"x86_64", "aarch64"}) || !slices.Equal(res.PublicKeyPaths, []string{key + ".pub"}) {
+		t.Errorf("result = %+v", res)
+	}
+	if env, _ := os.ReadFile(filepath.Join(work, "melange.env")); string(env) != "A=1\nB=2\n" {
+		t.Errorf("env file = %q, want sorted keys", env)
+	}
+}
+
+func TestBuildPackage_Archs(t *testing.T) {
+	stubLookPath(t, "bwrap")
+	setHost(t, "darwin", "arm64", nil)
+	fakeTools(t, "")
+	res, err := (&Backend{}).BuildPackage(t.Context(), &types.BuildPlan{}, backend.BuildOpts{WorkDir: t.TempDir(), SourceDir: t.TempDir(), Platform: "x86_64"})
+	if err != nil || !slices.Equal(res.Archs, []string{"x86_64"}) {
+		t.Errorf("the deprecated Platform must still work: %+v, %v", res, err)
+	}
+	if _, err := (&Backend{}).BuildPackage(t.Context(), &types.BuildPlan{}, backend.BuildOpts{WorkDir: t.TempDir(), SourceDir: t.TempDir()}); err == nil {
+		t.Error("want an error when no architecture is requested")
+	}
+}
+
+func TestAssembleImage(t *testing.T) {
+	calls := fakeTools(t, "")
+	res, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1"}, "x86_64", "aarch64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("without --push only apko build may run, got %v", *calls)
+	}
+	line := strings.Join((*calls)[0].args, " ")
+	for _, want := range []string{"--arch x86_64,aarch64", "--keyring-append /k/a.rsa.pub", "--keyring-append /k/b.rsa.pub"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	if len(res.SBOMs) != 2 || res.SBOMs[0].Arch != "x86_64" || res.SBOMs[1].Arch != "aarch64" || res.SBOMPath != "" {
+		t.Errorf("SBOMs = %+v, SBOMPath = %q", res.SBOMs, res.SBOMPath)
+	}
+	if res, err = assemble(t, backend.ImageOpts{}, "x86_64"); err != nil || res.SBOMPath != res.SBOMs[0].Path {
+		t.Errorf("single arch must still set SBOMPath: %+v, %v", res, err)
+	}
+}
+
+func TestAssembleImage_Push(t *testing.T) {
+	calls := fakeTools(t, "")
+	res, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 2 || (*calls)[1].args[1] != "publish" {
+		t.Fatalf("calls = %v", *calls)
+	}
+	if !strings.HasPrefix(res.Digest, "sha256:") {
+		t.Errorf("Digest = %q", res.Digest)
+	}
+
+	other := "sha256:" + strings.Repeat("0", 64)
+	fakeTools(t, other)
+	if _, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64"); err == nil || !strings.Contains(err.Error(), other) {
+		t.Errorf("a different pushed digest must fail the build, got %v", err)
+	}
+	if _, err := assemble(t, backend.ImageOpts{Push: true}, "x86_64"); err == nil {
+		t.Error("a push without a tag must fail")
+	}
+}
+
+func TestPublishedDigest(t *testing.T) {
+	good := "sha256:" + strings.Repeat("a", 64)
+	if got, err := publishedDigest("r.example/app@" + good + "\n"); err != nil || got != good {
+		t.Errorf("got %q, %v", got, err)
+	}
+	for _, bad := range []string{"", "r.example/app:1", "a@" + good + "\nb@" + good} {
+		if _, err := publishedDigest(bad); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+}
+
+// setHost simulates a host. handlers maps binfmt_misc file names to content;
+// nil means binfmt_misc is not mounted.
+func setHost(t *testing.T, goos, goarch string, handlers map[string]string) {
+	t.Helper()
+	origOS, origArch, origDir := hostOS, hostArch, binfmtDir
+	t.Cleanup(func() { hostOS, hostArch, binfmtDir = origOS, origArch, origDir })
+	hostOS, hostArch, binfmtDir = goos, goarch, t.TempDir()
+	if handlers == nil {
+		return
+	}
+	handlers["status"] = "enabled\n"
+	for name, content := range handlers {
+		if err := os.WriteFile(filepath.Join(binfmtDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCheckEmulation(t *testing.T) {
+	const ok = "enabled\ninterpreter /usr/bin/qemu-aarch64-static\nflags: F\noffset 0\n"
+	cases := []struct {
+		name, goos, goarch, arch string
+		handlers                 map[string]string
+		wantErr                  string
+	}{
+		{name: "native", goos: "linux", goarch: "amd64", arch: "x86_64", handlers: map[string]string{}},
+		{name: "registered", goos: "linux", goarch: "amd64", arch: "aarch64", handlers: map[string]string{"qemu-aarch64": ok}},
+		{name: "rosetta", goos: "linux", goarch: "arm64", arch: "x86_64", handlers: map[string]string{"rosetta": ok}},
+		{name: "not registered", goos: "linux", goarch: "amd64", arch: "aarch64", handlers: map[string]string{}, wantErr: "--stage packages"},
+		{name: "no F flag", goos: "linux", goarch: "amd64", arch: "aarch64", handlers: map[string]string{"qemu-aarch64": strings.Replace(ok, "F", "OC", 1)}, wantErr: "F (fix-binary)"},
+		{name: "disabled", goos: "linux", goarch: "amd64", arch: "aarch64", handlers: map[string]string{"qemu-aarch64": strings.Replace(ok, "enabled", "disabled", 1)}, wantErr: "disabled"},
+		{name: "binfmt not visible", goos: "linux", goarch: "amd64", arch: "aarch64"},
+		{name: "macOS", goos: "darwin", goarch: "arm64", arch: "x86_64"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setHost(t, tc.goos, tc.goarch, tc.handlers)
+			err := checkEmulation(tc.arch)
+			if tc.wantErr == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("want %q, got %v", tc.wantErr, err)
+			}
+		})
 	}
 }

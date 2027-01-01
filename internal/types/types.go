@@ -20,6 +20,11 @@ type NimpackConfig struct {
 	Build   BuildConfig `yaml:"build" json:"build"`
 	Image   ImageConfig `yaml:"image" json:"image"`
 
+	// Source, if set, builds a pinned upstream commit instead of the project
+	// directory (ADR-0006 Part A). The project directory still supplies
+	// nimpack.yaml, CA files, the grype policy and the overlay.
+	Source *SourceConfig `yaml:"source,omitempty" json:"source,omitempty"`
+
 	// Artifacts supports monorepos — multiple build outputs from one source tree.
 	// If empty, a single artifact is inferred from Build settings.
 	Artifacts []Artifact `yaml:"artifacts,omitempty" json:"artifacts,omitempty"`
@@ -30,6 +35,31 @@ type NimpackConfig struct {
 	// TLS configures custom CA certificates for environments behind
 	// corporate proxies or private registries with self-signed certs.
 	TLS TLSConfig `yaml:"tls,omitempty" json:"tls,omitempty"`
+}
+
+// SourceConfig says where the source tree comes from when it is not the
+// project directory. Git is a block so that another fetch method can be added
+// beside it without a breaking change.
+type SourceConfig struct {
+	// Git is the upstream repository and commit. Required.
+	Git *GitSource `yaml:"git,omitempty" json:"git,omitempty"`
+
+	// Overlay is a directory inside the project whose files are copied over
+	// the fetched tree, replacing files with the same path.
+	Overlay string `yaml:"overlay,omitempty" json:"overlay,omitempty"`
+}
+
+// GitSource pins one commit of one repository.
+type GitSource struct {
+	// URL must be https, with no credentials, query or fragment.
+	URL string `yaml:"url" json:"url"`
+
+	// Commit is the full lowercase commit ID. It alone decides what is built.
+	Commit string `yaml:"commit" json:"commit"`
+
+	// Ref is an optional tag or branch name. It is checked against Commit and
+	// never used to choose what to build: a tag can be moved.
+	Ref string `yaml:"ref,omitempty" json:"ref,omitempty"`
 }
 
 // TLSConfig handles custom CA certificates.
@@ -141,6 +171,11 @@ type ImageConfig struct {
 	// UID the user had explicitly requested.
 	RunAs *uint32 `yaml:"run_as,omitempty" json:"run_as,omitempty"`
 
+	// Archs are the CPU architectures the image is built for, as APK names
+	// (see Archs). Absent means the build host's own. The order written here
+	// has no effect: builds always use the order of the Archs enum.
+	Archs []string `yaml:"archs,omitempty" json:"archs,omitempty"`
+
 	// Labels are OCI annotations.
 	Labels map[string]string `yaml:"labels,omitempty" json:"labels,omitempty"`
 
@@ -159,6 +194,18 @@ type ImageConfig struct {
 	// Reference: https://github.com/chainguard-dev/apko/blob/main/docs/layering.md
 	Layering *LayeringConfig `yaml:"layering,omitempty" json:"layering,omitempty"`
 }
+
+// Architectures defined by schema version "1", under the APK names Wolfi
+// publishes. OCI spellings (amd64, arm64) are load errors: one value has one
+// spelling (ADR-0006 B1).
+const (
+	ArchX86_64  = "x86_64"
+	ArchAarch64 = "aarch64"
+)
+
+// Archs lists every supported architecture in canonical order. Builds and
+// generated files always follow this order.
+var Archs = []string{ArchX86_64, ArchAarch64}
 
 // LayeringConfig matches apko's native layering configuration exactly.
 //
@@ -393,15 +440,25 @@ type ApkoGroup struct {
 // ============================================================================
 
 type PackageUpdate struct {
-	Package        string    `json:"package"`
-	CurrentVersion string    `json:"current_version"`
-	LatestVersion  string    `json:"latest_version"`
-	CVEs           []string  `json:"cves,omitempty"`
-	Severity       string    `json:"severity,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Package string `json:"package"`
+	// Type is grype's package type, such as apk, go-module or java-archive.
+	Type           string `json:"type,omitempty"`
+	CurrentVersion string `json:"current_version"`
+	// LatestVersion is set only when every CVE is fixed by the same single
+	// version. Fixes has the details.
+	LatestVersion string   `json:"latest_version"`
+	CVEs          []string `json:"cves,omitempty"`
+	// Fixes maps a CVE to the versions that fix it, one per release line. A
+	// CVE without a known fix is absent.
+	Fixes     map[string][]string `json:"fixes,omitempty"`
+	Severity  string              `json:"severity,omitempty"`
+	UpdatedAt time.Time           `json:"updated_at"`
 	// Pinned is true when this package version appears in update.pinned.
 	// A rebuild will NOT fix this CVE unless the pin is removed or bumped.
 	Pinned bool `json:"pinned,omitempty"`
+	// Archs names the architectures this finding applies to. It is empty when
+	// only one architecture was scanned.
+	Archs []string `json:"archs,omitempty"`
 }
 
 type UpdateReport struct {

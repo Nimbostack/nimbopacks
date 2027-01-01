@@ -1,0 +1,19 @@
+# Used by the CVE gate job in .github/workflows/ci.yml, which requires
+# `nimbopacks update --check` to fail on it. The image carries the metadata of
+# an npm package with a known critical CVE (lodash 4.17.4, CVE-2019-10744) and
+# no code, so nothing here is vulnerable. apko's SBOM does not list it: only a
+# scan of the image finds it (ADR-0007).
+schema_version: "1"
+project:
+  name: vulnerable-app
+  version: 0.0.1
+build:
+  pack: golang
+  command: |
+    dir=${{targets.destdir}}/app/node_modules/lodash
+    mkdir -p "$dir"
+    echo '{"name":"lodash","version":"4.17.4"}' > "$dir/package.json"
+image:
+  entrypoint: /app/none
+  packages:
+    - ca-certificates-bundle

@@ -29,8 +29,54 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **`nimpack.yaml` is validated before every build and scan.** The validator existed but nothing called it,
   so a config it would reject used to build. `nimpack.yaml` files over 1 MiB are refused. (CFG-4)
 
+- **`--push` needs `--tag`.** The default tag comes from `project.name`, so a config could choose where your
+  credentials push. (REG-1)
+- **`--push` no longer uses Docker.** apko pushes directly, with the same `docker login` credentials, and the
+  build fails if the pushed digest differs from the tarball that was built.
+- **The default architecture is this machine's own**, instead of always x86_64. On an arm64 host, pass
+  `--arch x86_64` for the old result.
+
+- **`update` also scans the image, so builds that passed `--check` may now fail.** apko's SBOM does not list
+  the libraries inside an application, so a vulnerable Go module, JAR, npm package or Python wheel used to
+  pass as "No CVEs found". (ADR-0007)
+- **JSON report:** `latest_version` is set only when one version fixes every CVE of a package. The new `fixes`
+  field has the fix versions of each CVE, and `type` the kind of package. The table format has a new TYPE
+  column. (ADR-0007)
+- **A project's `.grype.yaml` is used wherever `update` is run from**, and `update.grype_config` is relative
+  to the project. Before, `nimbopacks update <dir>` ignored the first and could not find the second.
+
+### Added
+
+- `update --image <image.tar>` scans an existing image; pass it together with `--sbom`. (ADR-0007)
+- **Build a pinned upstream commit.** `source.git` in `nimpack.yaml` names a repository and commit to build
+  instead of the project directory; `source.overlay` adds local files on top. git runs inside bubblewrap.
+  `NIMBOPACKS_SOURCE_HOSTS` limits which hosts may be used, and `NIMBOPACKS_SOURCE_TOKEN` reads private
+  repositories. Older releases ignore `source` with only a warning and build the project directory. (ADR-0006)
+- **Multi-architecture images.** Set `image.archs` or pass `--arch x86_64,aarch64`. `--stage packages` and
+  `--stage image` build each architecture on its own machine and combine the results. (ADR-0006)
+- `update` scans every architecture and fails on the worst finding; `--sbom` can be repeated.
+
+### Fixed
+
+- A grype run that failed but still printed JSON without results was reported as "No CVEs found". It is now an
+  error. A policy with `fail-on-severity` no longer makes `update` exit 2, and grype's own error is shown.
+
 ### Security
 
+- **A project's grype policy can no longer touch the machine that runs the scan.** `.grype.yaml` and
+  `update.grype_config` could make `update` overwrite any file you can write, or use another vulnerability
+  database. Only settings that choose which findings count are now read from a policy inside the project; the
+  rest are ignored with a warning. Pass a file outside the project with `--grype-config` to use them,
+  or set them as `GRYPE_*` variables, for example `GRYPE_DB_AUTO_UPDATE=false`.
+  `update.grype_config` and `vex-documents` must stay inside the project, and `.grype.toml` is not supported.
+  (UPD-1, UPD-3)
+- **Ctrl-C and SIGTERM clean up.** Stopping a private source fetch left the access token in the build cache.
+  Run `rm -f ~/.nimbopacks/cache/builds/*/source-credential` if you have used one. (SRC-4)
+- **Builds can no longer read the secrets in nimbopacks' environment.** melange, apko and grype inherited all
+  of it, and code run by a build could read it from `/proc/1/environ` in the sandbox. They now get only the
+  variables they need. Only the registry push still sees the rest. Anything a build read this way, such as a
+  CI token, should be treated as exposed. `HTTP_AUTH`, for private APK repositories, is no longer passed
+  either. (RUN-4)
 - Go 1.26.12, which fixes three standard-library vulnerabilities govulncheck found reachable under 1.26.11
   (GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - `gosec` runs in the lint job through `.golangci.yaml`, and `task security` runs govulncheck and gosec
