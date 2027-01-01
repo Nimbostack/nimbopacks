@@ -1731,8 +1731,8 @@ copy behaviour or apply A6's walk to every source tree.
 | **Exploitability** | **E3 Moderate** (needs write access to the CI artifact store, or a compromised runner for one arch) |
 
 **Mitigation (ADR-0006 C2, C3), and what it does not do.** `stage.json` is checked
-against the config (name, version, commit, plan hash, archs). That catches a mismatched
-or stale stage. It is a **consistency** check, not an **authenticity** check: each
+against the config (name, version, commit, plan hash, archs) and a hash of the source
+files. That catches a mismatched or stale stage. It is a **consistency** check, not an **authenticity** check: each
 stage's signing key travels inside the stage directory. **Residual:** S5/E3, accepted, and
 documented in the ADR. The integrity of a stage directory rests on the CI artifact store.
 **Recommendation:** pipelines record a sha256 or build attestation of each stage artifact

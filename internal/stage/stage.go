@@ -43,23 +43,31 @@ type Metadata struct {
 	Name       string `json:"name"`
 	PlanSHA256 string `json:"plan_sha256"`
 	Schema     string `json:"schema"`
-	Version    string `json:"version"`
+	// SourceSHA256 identifies the files that were built, overlay included.
+	SourceSHA256 string `json:"source_sha256"`
+	Version      string `json:"version"`
 }
 
-// Expect builds the metadata every stage of this config and plan must carry,
-// leaving Arch and KeyFile to the stage. Call it before BuildPackage, which may
-// add host-specific steps to the plan.
-func Expect(cfg *types.NimpackConfig, plan *types.BuildPlan) (Metadata, error) {
+// Expect builds the metadata every stage of this config, plan and source tree
+// must carry, leaving Arch and KeyFile to the stage. Call it before
+// BuildPackage, which may add host-specific steps to the plan and files to the
+// tree.
+func Expect(cfg *types.NimpackConfig, plan *types.BuildPlan, sourceDir string) (Metadata, error) {
 	encoded, err := yaml.Marshal(plan.Melange)
 	if err != nil {
 		return Metadata{}, fmt.Errorf("encoding the build plan: %w", err)
 	}
 	sum := sha256.Sum256(encoded)
+	source, err := sourceDigest(sourceDir)
+	if err != nil {
+		return Metadata{}, err
+	}
 	m := Metadata{
-		Name:       cfg.Project.Name,
-		PlanSHA256: hex.EncodeToString(sum[:]),
-		Schema:     schema,
-		Version:    cfg.Project.Version,
+		Name:         cfg.Project.Name,
+		PlanSHA256:   hex.EncodeToString(sum[:]),
+		Schema:       schema,
+		SourceSHA256: source,
+		Version:      cfg.Project.Version,
 	}
 	if cfg.Source != nil && cfg.Source.Git != nil {
 		m.Commit = cfg.Source.Git.Commit
@@ -197,6 +205,9 @@ func (m Metadata) matches(want Metadata) error {
 	}
 	if m.PlanSHA256 != want.PlanSHA256 {
 		return fmt.Errorf("built from a different build plan (%s, expected %s); build every stage with the same nimpack.yaml, source and nimbopacks version", m.PlanSHA256, want.PlanSHA256)
+	}
+	if m.SourceSHA256 != want.SourceSHA256 {
+		return fmt.Errorf("built from different source files (%q, expected %q); build every stage from the same files, and keep generated files out of the project directory", m.SourceSHA256, want.SourceSHA256)
 	}
 	return nil
 }

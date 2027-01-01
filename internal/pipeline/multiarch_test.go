@@ -159,6 +159,36 @@ func TestBuild_StagedMatchesRequest(t *testing.T) {
 	}
 }
 
+// The stages are written into the project directory, as the README shows.
+func TestBuild_StagedRejectsChangedSource(t *testing.T) {
+	b, dir := setup(t, "image: {entrypoint: /usr/bin/app, archs: [x86_64, aarch64]}\n")
+	build := func(arch, name string) string {
+		t.Helper()
+		out := filepath.Join(dir, name)
+		if _, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "fake", Stage: StagePackages, Archs: []string{arch}, OutputDir: out}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	image := func(from ...string) error {
+		_, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "fake", Stage: StageImage, From: from})
+		return err
+	}
+	amd, arm := build("x86_64", "stage-x86_64"), build("aarch64", "stage-aarch64")
+	if err := image(amd, arm); err != nil {
+		t.Fatalf("stages of the same source must merge: %v", err)
+	}
+
+	writeFile(t, dir, "main.go", "package main\n\nfunc main() { println(2) }\n")
+	newArm := build("aarch64", "stage-aarch64-2")
+	if err := image(amd, newArm); err == nil || !strings.Contains(err.Error(), "stage-x86_64") || !strings.Contains(err.Error(), "different source files") {
+		t.Errorf("a stage of older source must fail, got %v", err)
+	}
+	if len(b.images) != 1 {
+		t.Errorf("%d images assembled, want 1", len(b.images))
+	}
+}
+
 func TestBuild_StagePackagesNeedsOneArch(t *testing.T) {
 	_, dir := setup(t, "image: {archs: [x86_64, aarch64]}\n")
 	_, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "fake", Stage: StagePackages, OutputDir: t.TempDir()})

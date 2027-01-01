@@ -167,9 +167,12 @@ func Build(ctx context.Context, opts BuildOptions) (*backend.ImageResult, error)
 		fmt.Println("  → Custom CA certificates configured")
 	}
 
-	expected, err := stage.Expect(cfg, plan)
-	if err != nil {
-		return nil, err
+	var expected stage.Metadata
+	if opts.Stage != "" {
+		expected, err = stage.Expect(cfg, plan, sourceDir)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var buildResult *backend.BuildResult

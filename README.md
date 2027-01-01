@@ -156,6 +156,9 @@ nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64 \
   --tag ghcr.io/myorg/myapp:v1.2.3 --push
 ```
 
+Every command needs the same source files: the last one refuses stages that were built from
+different ones. Files generated in the project directory between the commands count too.
+
 A stage directory is trusted as it is, so move it only through storage you trust.
 
 melange unpacks its build environment in the temporary directory. If a build fails with

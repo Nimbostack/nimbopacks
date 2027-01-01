@@ -28,7 +28,9 @@ func expected(t *testing.T) Metadata {
 		Source:  &types.SourceConfig{Git: &types.GitSource{Commit: "abc"}},
 	}
 	plan := &types.BuildPlan{Melange: types.MelangeConfig{Package: types.MelangePackage{Name: "app"}}}
-	m, err := Expect(cfg, plan)
+	src := t.TempDir()
+	write(t, filepath.Join(src, "main.go"), "package main\n")
+	m, err := Expect(cfg, plan, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +105,8 @@ func TestMerge_Rejects(t *testing.T) {
 		"version":      {set("version", "2"), "project.version"},
 		"commit":       {set("commit", "def"), "source.git.commit"},
 		"plan":         {set("plan_sha256", "00"), "different build plan"},
+		"source":       {set("source_sha256", "00"), "different source files"},
+		"no source":    {set("source_sha256", ""), "different source files"},
 		"schema":       {set("schema", "2"), "schema"},
 		"arch":         {set("arch", "../../etc"), "unsupported arch"},
 		"key path":     {set("key_file", "../key.rsa.pub"), "invalid key file"},
