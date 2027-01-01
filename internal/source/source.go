@@ -120,7 +120,7 @@ func Prepare(ctx context.Context, src *types.SourceConfig, opts Options) (string
 		f.credential = cred
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	ctx, cancel := fetchContext(ctx)
 	defer cancel()
 	if err := f.fetch(ctx, git); err != nil {
 		return "", err

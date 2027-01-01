@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -46,6 +48,16 @@ var (
 	execCommand = func(ctx context.Context, env, argv []string) (stdout, stderr []byte, err error) {
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- argv is built in this file; config values are validated and follow "--"
 		cmd.Env = env
+		// git runs its HTTPS transport in a child process. Killing only git
+		// would leave that child waiting on a stalled server.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			if errors.Is(err, syscall.ESRCH) {
+				return os.ErrProcessDone
+			}
+			return err
+		}
 		cmd.WaitDelay = 5 * time.Second
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -57,6 +69,25 @@ var (
 var errNoBubblewrap = errors.New("bubblewrap (bwrap) not found; it isolates git while it reads a repository chosen by nimpack.yaml. " +
 	"Install it (for example `apt install bubblewrap`), or pass --fetch-sandbox none to run git directly on this machine: " +
 	"a git vulnerability could then run code as your user")
+
+// fetchContext limits a fetch to fetchTimeout and cancels it on the signals
+// that end nimbopacks. git has its own process group, so a Ctrl-C in the
+// terminal does not reach it directly.
+func fetchContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	var signals []os.Signal
+	for _, s := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		// Under nohup, for example, SIGHUP must stay ignored.
+		if !signal.Ignored(s) {
+			signals = append(signals, s)
+		}
+	}
+	if len(signals) == 0 { // NotifyContext would take this to mean every signal
+		return ctx, cancel
+	}
+	ctx, stop := signal.NotifyContext(ctx, signals...)
+	return ctx, func() { stop(); cancel() }
+}
 
 type fetcher struct {
 	dir        string // host path of the checkout

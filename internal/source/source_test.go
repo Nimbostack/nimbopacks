@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/cgi"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Nimbostack/nimbopacks/internal/types"
 )
@@ -532,5 +534,64 @@ func TestApplyOverlay_ParentSymlinkCannotEscape(t *testing.T) {
 func TestPrintable(t *testing.T) {
 	if got := printable("a\x1b[31mb\rc\n"); got != "a[31mbc\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// git runs its HTTPS transport in a child process, which must not outlive a
+// canceled fetch. The FIFO reaches EOF only once every process holding it ends.
+func TestExecCommand_CancelEndsChildProcesses(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "alive")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := execCommand(ctx, []string{"PATH=" + os.Getenv("PATH")}, []string{"sh", "-c", `sleep 30 >"$0" & wait`, fifo})
+		done <- err
+	}()
+
+	childEnded := make(chan error, 1)
+	go func() {
+		f, err := os.Open(fifo) // blocks until the child has opened it
+		if err != nil {
+			childEnded <- err
+			return
+		}
+		defer f.Close()
+		cancel()
+		_, err = io.Copy(io.Discard, f)
+		childEnded <- err
+	}()
+
+	select {
+	case err := <-childEnded:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the child process is still running after the command was canceled")
+	}
+	if err := <-done; err == nil {
+		t.Error("a canceled command must return an error")
+	}
+}
+
+// git is outside the terminal's process group, so Ctrl-C reaches it only
+// through the fetch context.
+func TestFetchContext_CanceledBySignal(t *testing.T) {
+	ctx, cancel := fetchContext(t.Context())
+	defer cancel()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Errorf("got %v", ctx.Err())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("SIGTERM did not cancel the fetch")
 	}
 }
