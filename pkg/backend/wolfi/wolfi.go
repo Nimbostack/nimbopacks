@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Nimbostack/nimbopacks/internal/cache"
+	"github.com/Nimbostack/nimbopacks/internal/toolenv"
 	"github.com/Nimbostack/nimbopacks/internal/types"
 	tlsutil "github.com/Nimbostack/nimbopacks/internal/utils"
 	"github.com/Nimbostack/nimbopacks/pkg/backend"
@@ -97,7 +98,7 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 	// carries the archs because apko looks keys up by file name, and a staged
 	// build gives it several (ADR-0006 C2).
 	keyPath := filepath.Join(workDir, "melange-"+strings.Join(archs, "-")+".rsa")
-	if err := runTool(ctx, nil, os.Stdout, "melange", "keygen", keyPath); err != nil {
+	if err := runTool(ctx, toolenv.Build(), os.Stdout, "melange", "keygen", keyPath); err != nil {
 		return nil, fmt.Errorf("melange keygen: %w", err)
 	}
 
@@ -162,7 +163,7 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 
 	for _, arch := range archs {
 		fmt.Printf("  → Building package for %s\n", arch)
-		if err := runTool(ctx, nil, os.Stdout, "melange", append(slices.Clone(args), "--arch", arch)...); err != nil {
+		if err := runTool(ctx, toolenv.Build(), os.Stdout, "melange", append(slices.Clone(args), "--arch", arch)...); err != nil {
 			return nil, fmt.Errorf("melange build (%s): %w", arch, err)
 		}
 	}
@@ -242,14 +243,14 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 
 	// apko's own requests must trust the custom CAs too: it now talks to the
 	// registry itself, where the Docker daemon used to.
-	var env []string
+	var caEnv []string
 	hostBundle := filepath.Join(workDir, "apko-ca.pem")
 	ok, err := tlsutil.WriteHostBundle(hostBundle, opts.ProjectDir, opts.TLS)
 	if err != nil {
 		return nil, fmt.Errorf("preparing CA certs: %w", err)
 	}
 	if ok {
-		env = append(env, "SSL_CERT_FILE="+hostBundle)
+		caEnv = append(caEnv, "SSL_CERT_FILE="+hostBundle)
 	}
 
 	// Name the architectures melange built. Without --arch, apko attempts every
@@ -271,7 +272,7 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 	}
 
 	args := append([]string{"build", apkoPath, tag, tarball, "--sbom-path", outputDir}, common...)
-	if err := runTool(ctx, env, os.Stdout, "apko", args...); err != nil {
+	if err := runTool(ctx, toolenv.Build(caEnv...), os.Stdout, "apko", args...); err != nil {
 		return nil, fmt.Errorf("apko build: %w", err)
 	}
 	for _, s := range sboms {
@@ -305,7 +306,7 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 		}
 		var out bytes.Buffer
 		args := append([]string{"publish", apkoPath, tag, "--sbom-path", sbomDir}, common...)
-		if err := runTool(ctx, env, &out, "apko", args...); err != nil {
+		if err := runTool(ctx, toolenv.Push(caEnv...), &out, "apko", args...); err != nil {
 			return result, fmt.Errorf("apko publish: %w", err)
 		}
 		pushed, err := publishedDigest(out.String())
@@ -381,8 +382,9 @@ func toolchainPath(tool string) string {
 	return filepath.Join(home, ".nimbopacks", "toolchain", "bin", tool)
 }
 
-// runTool executes a tool, checking managed path first. env is added to this
-// process's environment. It is a variable so that tests can replace it.
+// runTool executes a tool, checking managed path first. env is the tool's whole
+// environment, from package toolenv. It is a variable so that tests can
+// replace it.
 var runTool = func(ctx context.Context, env []string, stdout io.Writer, name string, args ...string) error {
 	// Check managed toolchain first.
 	managed := toolchainPath(name)
@@ -391,7 +393,7 @@ var runTool = func(ctx context.Context, env []string, stdout io.Writer, name str
 	}
 
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- name is a literal tool name from this file or its managed-toolchain path; args go to execve, not a shell
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append([]string{}, env...)           // never nil, which would inherit everything
 	cmd.Stdout = stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()

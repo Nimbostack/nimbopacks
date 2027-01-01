@@ -1,0 +1,19 @@
+# Used by check-env.sh. The build fails if it can find the canary variable in
+# the environment of any process it can see (threat-model RUN-4).
+schema_version: "1"
+project:
+  name: env-probe
+  version: 0.0.1
+build:
+  pack: golang
+  command: |
+    vars() { cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n'; }
+    # Without this the check would pass if /proc were merely unreadable.
+    tr '\0' '\n' < /proc/1/environ | grep -q '^PATH=' || { echo "PROBE: cannot read /proc/1/environ"; exit 1; }
+    if vars | grep -q '^NIMBOPACKS_CANARY=\|^CI_CANARY='; then echo "PROBE: LEAK"; exit 1; fi
+    echo "PROBE: clean"
+    mkdir -p ${{targets.destdir}}/app
+image:
+  entrypoint: /app/none
+  packages:
+    - ca-certificates-bundle

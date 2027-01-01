@@ -118,3 +118,16 @@ func TestCheck_GrypeExitCodes(t *testing.T) {
 		})
 	}
 }
+
+// grype reads files an untrusted build produced, so it gets no secrets.
+func TestCheck_GrypeReceivesNoSecrets(t *testing.T) {
+	fakeGrype(t, `[ -z "$NIMBOPACKS_SOURCE_TOKEN$AWS_SECRET_ACCESS_KEY" ] || { echo "got a secret" >&2; exit 1; }
+[ -n "$GRYPE_DB_CACHE_DIR" ] || { echo "no DB cache" >&2; exit 1; }
+echo '{"matches":[]}'`)
+	t.Setenv("NIMBOPACKS_SOURCE_TOKEN", "x")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "x")
+	dir, sbom := project(t, "")
+	if _, err := Check(t.Context(), CheckOptions{SourceDir: dir, SBOMPaths: []string{sbom}, DBCachePath: t.TempDir()}); err != nil {
+		t.Error(err)
+	}
+}

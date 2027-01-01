@@ -181,7 +181,7 @@ commands can read `$NIMBOPACKS_SOURCE_COMMIT`, `$NIMBOPACKS_SOURCE_URL` and
 | Variable | Use |
 |---|---|
 | `NIMBOPACKS_SOURCE_HOSTS` | Comma-separated hosts that may be fetched from. Set it in any CI that builds pull requests. |
-| `NIMBOPACKS_SOURCE_TOKEN` | Token for a private repository. Sent only to the hosts listed above. |
+| `NIMBOPACKS_SOURCE_TOKEN` | Token for a private repository. Sent only to the hosts listed above, and not visible to the build. |
 | `NIMBOPACKS_SOURCE_USER` | User name for the token (default `x-access-token`) |
 
 ## Monorepo Support

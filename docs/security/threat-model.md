@@ -1177,6 +1177,34 @@ shell-free by default with a `-dev` variant as the opt-in.
 
 ---
 
+### RUN-4 — A build can read every secret in nimbopacks' environment (fixed)
+
+| | |
+|---|---|
+| **Class** | Exposure of sensitive information through the process environment (CWE-526, CWE-214) |
+| **STRIDE** | Information disclosure |
+| **Severity** | **S5 Critical** in CI (registry, cloud and repository credentials) |
+| **Exploitability** | **E5 Trivial** — one line in a build command, or in any script a dependency runs |
+| **Owner** | Principal Architect (`internal/toolenv`), Security Engineer (sign-off) |
+
+**Evidence.** melange, apko and grype were started with the whole environment. melange clears the build
+step's own variables, but bubblewrap is process 1 inside the sandbox and keeps the originals. Measured on
+2027-01-01 with melange v0.64.1: a build command read two canary variables from `/proc/1/environ` and wrote
+them into the image. A build also has network access, so it could have sent them anywhere.
+
+**Mitigation.** `internal/toolenv` gives melange, apko and grype an allowlist without credentials. Only
+`apko publish` gets the rest, for registry credential helpers, and even it does not get `NIMBOPACKS_*`.
+Unit tests check what each tool receives, using scripts in place of the tools. `check-env.sh` repeats the
+attack on a build in CI with the real melange.
+
+**Residual.** S3/E4: a password inside a proxy URL is still readable, because builds need the proxy. Use a
+proxy that needs no password for untrusted builds. `apko publish` handles packages the build produced while
+it holds credentials; pushing from a separate job (ADR-0006 C2) keeps them off the machine that ran the
+build. `--runner docker` was not tested. `HTTP_AUTH`, which melange and apko read for private APK
+repositories, is no longer passed, because the build could read it; such repositories need another way in.
+
+---
+
 ## 8. Surface 5 — GitHub Actions supply chain
 
 **STRIDE: Tampering, Elevation of privilege, Spoofing, Repudiation.**
@@ -1560,7 +1588,8 @@ around it.
 
 `update` used to give grype only apko's SBOM. It now also gives it the image, which holds whatever the
 build produced: JARs, binaries and package manifests that an upstream repository or a dependency chose.
-grype runs as the invoking user, outside a sandbox.
+grype runs as the invoking user, outside a sandbox, but without the secrets in nimbopacks' environment
+(RUN-4). A password inside a proxy URL or a `GRYPE_*` URL, such as a database mirror, still reaches it.
 
 **Mitigation.** nimbopacks itself never unpacks the image: it copies files from tar to tar, no archive
 name becomes a path on the host, and the JSON it parses is limited to 1 MiB. The pinned, verified grype
@@ -1650,6 +1679,9 @@ names (another port needs `host:port`; set but empty is an error). **Residual:**
 authentication can still be reached. The default stays open so that local use works
 without setup. **Recommendation:** every CI pipeline that builds untrusted PRs sets
 `NIMBOPACKS_SOURCE_HOSTS`. The CI docs will say so.
+**Limit of this control:** it covers the source fetch only. Build commands have network access, so
+an untrusted config can still contact any host the runner can reach. Keep runners that build
+untrusted configs off internal networks.
 
 ### SRC-4 — The private-repository token leaks
 
@@ -1669,7 +1701,8 @@ bug that runs code inside the sandbox (SRC-1) can read the token. The impact is 
 to that token, so S3/E2. **Also residual:** `nimpack.yaml` chooses which repository on a listed
 host is fetched, so an untrusted config can have any repository the token can read built
 into an image. Use a token that can read only the repositories being built, and do not set
-it for builds of untrusted pull requests.
+it for builds of untrusted pull requests. The token is kept from melange, apko and grype by
+RUN-4's allowlist; before that, the build itself could read it.
 
 ### SRC-5 — The fetched tree reaches outside itself
 
@@ -1733,7 +1766,7 @@ mismatch, the tag moves before the build fails (S3/E1). The repository still dec
 | 1 — Untrusted `nimpack.yaml` | — | CFG-2,3,4 | — | **CFG-1**, CFG-2 | CFG-4 | CFG-3 |
 | 2 — Toolchain downloads | TCH-2 | **TCH-1**, TCH-2 | — | — | TCH-3 | **TCH-1** |
 | 3 — TLS / custom CAs | TLS-1, TLS-2 | TLS-1 | — | **TLS-3** | TLS-2 | — |
-| 4 — Container runner | — | RUN-1 | — | — | — | **RUN-1**, RUN-2, RUN-3 |
+| 4 — Container runner | — | RUN-1 | — | **RUN-4** | — | **RUN-1**, RUN-2, RUN-3 |
 | 5 — GitHub Actions | **CI-1**, CI-2 | **CI-1**, CI-3, CI-4, CI-6 | CI-2, CI-4, CI-7 | CI-5, CI-7 | — | **CI-2** |
 | 6 — `update` / grype | — | **UPD-1** | — | UPD-1 | — | — |
 

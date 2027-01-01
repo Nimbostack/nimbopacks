@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 
 	"github.com/Nimbostack/nimbopacks/internal/toolchain"
+	"github.com/Nimbostack/nimbopacks/internal/toolenv"
 )
 
 // ScanType identifies the kind of input to pass to grype.
@@ -75,7 +76,7 @@ var execGrype = func(ctx context.Context, dir string, args, env []string) ([]byt
 	}
 	cmd := exec.CommandContext(ctx, grype, args...) // #nosec G204 -- grype is the managed or PATH grype binary; args go to execve, not a shell
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = toolenv.Scan(env...)
 	return cmd.Output()
 }
 

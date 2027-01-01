@@ -63,6 +63,11 @@ while the major version is 0, a change to the configuration surface is a minor b
 
 ### Security
 
+- **Builds can no longer read the secrets in nimbopacks' environment.** melange, apko and grype inherited all
+  of it, and code run by a build could read it from `/proc/1/environ` in the sandbox. They now get only the
+  variables they need. Only the registry push still sees the rest. Anything a build read this way, such as a
+  CI token, should be treated as exposed. `HTTP_AUTH`, for private APK repositories, is no longer passed
+  either. (RUN-4)
 - Go 1.26.12, which fixes three standard-library vulnerabilities govulncheck found reachable under 1.26.11
   (GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - `gosec` runs in the lint job through `.golangci.yaml`, and `task security` runs govulncheck and gosec

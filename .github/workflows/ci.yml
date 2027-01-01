@@ -118,6 +118,8 @@ jobs:
           ./bin/nimbopacks toolchain install
       - name: The gate must fail on the vulnerable image
         run: ./internal/update/testdata/check-gate.sh ./bin/nimbopacks
+      - name: A build must not see the environment of nimbopacks
+        run: ./pkg/backend/wolfi/testdata/check-env.sh ./bin/nimbopacks
 
   # Secret scan over the full commit history, not just the diff. A secret
   # removed in a later commit is still published the moment the repo is
