@@ -1,6 +1,6 @@
 # 0007. Scan the built image as well as its SBOM
 
-- **Status:** Proposed
+- **Status:** Accepted — 2027-01-02
 - **Date:** 2027-01-01
 - **Deciders:** Principal Architect (CLI, report format); Security Engineer (what the gate covers)
 - **Affects:** `internal/update` (scan inputs, report, formatters); `types.PackageUpdate`; the

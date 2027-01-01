@@ -1,6 +1,6 @@
 # 0006. Build from a pinned upstream git commit, and build one image for several architectures
 
-- **Status:** Proposed
+- **Status:** Accepted — 2027-01-02
 - **Date:** 2026-12-27 (revision 2, same day: the downsides of revision 1 are addressed and the
   spike has been run)
 - **Deciders:** Principal Architect (schema, backend contract); security sign-off for the
@@ -47,7 +47,7 @@ The invariants that apply:
   `nimpack.yaml` arrives in fork PRs. It may narrow a control, but only an invocation (a
   CLI flag or an environment variable) may widen one.
 - **Remote git sources and the push path must be threat-modelled before code merges**
-  (threat model §1.2). Draft entries are in threat model §9A.
+  (threat model §1.2). The entries are in threat model §9A.
 - **Schema window.** `schema_version: "1"` is not frozen while `docs/spec/nimpack-v1.md`
   does not exist (threat model §4.1). Every new field is additive and optional.
 

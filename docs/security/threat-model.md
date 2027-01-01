@@ -48,11 +48,11 @@ pending `docs/spec/nimpack-v1.md` — is recorded in §4.1.
  no `feature-remote-repos` branch.** Modelling it now would be fiction. It must be
  modelled before the first line of that package merges, and it is a security sign-off
  surface when it arrives.
- **Draft model: §9A (SRC-1 to SRC-6), for ADR-0006, which names the package
+ **Model: §9A (SRC-1 to SRC-6), for ADR-0006, which names the package
  `internal/source/`.**
 - **Registry push authentication.** `AssembleImage` shells out to `docker push`
  (`wolfi.go:229`) and inherits ambient Docker credentials. Deferred until a first-class
- push path exists. **ADR-0006 creates that path. Draft model: §9A, REG-1.**
+ push path exists. **ADR-0006 creates that path. Model: §9A, REG-1.**
 
 ### 1.3 Not modelled because the surface does not exist
 
@@ -1602,7 +1602,7 @@ Anything else is ignored with a warning. The operator's own file, outside the pr
 
 **Residual.** The accepted suppression risk above: a project can still hide its own findings.
 
-### UPD-2 — grype parses files from the application, unsandboxed (ADR-0007, for sign-off)
+### UPD-2 — grype parses files from the application, unsandboxed (ADR-0007)
 
 | | |
 |---|---|
@@ -1627,11 +1627,9 @@ files from the image scan, which is the same accepted risk as `ignore` rules abo
 
 ---
 
-## 9A. Surface 7 — Upstream source fetch and the registry push path (draft)
+## 9A. Surface 7 — Upstream source fetch and the registry push path
 
-**Status: DRAFT, for sign-off before any code merges.** Implemented on
-`feature/adr-0006-upstream-source-multi-arch`, not merged. The
-design is [ADR-0006](../adr/0006-upstream-source-and-multi-arch.md), and references like
+**Status: approved 2027-01-02, with the residual risks stated in each entry.** The design is [ADR-0006](../adr/0006-upstream-source-and-multi-arch.md), and references like
 "A5" point to its decisions. §1.2 required this surface to be modelled before the first
 line of remote-source code merges, and required a model of push authentication once a
 first-class push path exists. ADR-0006 creates both. The scores below are for the threat
