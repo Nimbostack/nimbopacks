@@ -376,6 +376,8 @@ type MelangeDependencies struct {
 
 type MelangeEnvironment struct {
 	Contents MelangeContents `yaml:"contents"`
+	// Environment holds the variables set for every pipeline step.
+	Environment map[string]string `yaml:"environment,omitempty"`
 }
 
 type MelangeContents struct {
