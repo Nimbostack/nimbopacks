@@ -180,7 +180,8 @@ func runInitFromTemplate(srcDir, templateName string, force bool) error {
 
 	match, _ := registry.DetectBest(context.Background(), srcDir)
 	if match != nil {
-		if ep, ok := match.Result.Metadata["entrypoint"]; ok {
+		t := templates.Get(templateName)
+		if ep, ok := match.Result.Metadata["entrypoint"]; ok && t != nil && t.Pack == match.Result.PackName {
 			vars.Entrypoint = ep
 		}
 		if mod, ok := match.Result.Metadata["module_path"]; ok {

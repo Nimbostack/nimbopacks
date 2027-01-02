@@ -241,3 +241,32 @@ func TestPlan_Monorepo(t *testing.T) {
 		t.Errorf("expected %d pipeline steps, got %d", expectedSteps, len(plan.Melange.Pipeline))
 	}
 }
+
+func TestDetect_Entrypoint(t *testing.T) {
+	const web, lib = `<Project Sdk="Microsoft.NET.Sdk.Web">`, `<Project Sdk="Microsoft.NET.Sdk">`
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"project file", map[string]string{"Shop.Api.csproj": web}, "Shop.Api"},
+		{"assembly name", map[string]string{"Shop.csproj": web + "<AssemblyName>shopd</AssemblyName>"}, "shopd"},
+		{"the web project, not its tests", map[string]string{"A.Tests/A.Tests.csproj": lib, "Shop/Shop.csproj": web}, "Shop"},
+		{"unsafe for YAML", map[string]string{"My \"App.csproj": web}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range tt.files {
+				writeFile(t, dir, name, content)
+			}
+			res, err := (&Pack{}).Detect(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Metadata["entrypoint"]; got != tt.want {
+				t.Errorf("entrypoint = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

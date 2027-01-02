@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -199,13 +200,26 @@ func Names() []string {
 }
 
 // Render applies variables to a template.
+// entrypointOr matches the placeholders that have a default, for a project
+// whose entrypoint was not detected: {{ or .Entrypoint "index.js" }} and
+// {{ or .Entrypoint .ProjectName }}.
+var entrypointOr = regexp.MustCompile(`\{\{ or \.Entrypoint (?:"([^"]*)"|\.ProjectName) \}\}`)
+
 func Render(name string, vars TemplateVars) (string, error) {
 	t := Get(name)
 	if t == nil {
 		return "", fmt.Errorf("template %q not found; available: %s", name, strings.Join(Names(), ", "))
 	}
 
-	content := t.Content
+	content := entrypointOr.ReplaceAllStringFunc(t.Content, func(s string) string {
+		if vars.Entrypoint != "" {
+			return vars.Entrypoint
+		}
+		if m := entrypointOr.FindStringSubmatch(s); m[1] != "" {
+			return m[1]
+		}
+		return vars.ProjectName
+	})
 	content = strings.ReplaceAll(content, "{{ .ProjectName }}", vars.ProjectName)
 	content = strings.ReplaceAll(content, "{{ .Version }}", vars.Version)
 	content = strings.ReplaceAll(content, "{{ .Module }}", vars.Module)

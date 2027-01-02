@@ -181,3 +181,37 @@ func TestPlan(t *testing.T) {
 		t.Errorf("expected at least 2 pipeline steps (build + copy), got %d", len(plan.Melange.Pipeline))
 	}
 }
+
+func TestDetect_Entrypoint(t *testing.T) {
+	tests := []struct {
+		name  string
+		pkg   string
+		files []string
+		want  string
+	}{
+		{"start script", `{"main":"index.js","scripts":{"start":"node --enable-source-maps ./bin/www.js"}}`, []string{"index.js"}, "bin/www.js"},
+		{"built by typescript", `{"scripts":{"build":"tsc","start":"node dist/index.js"}}`, nil, "dist/index.js"},
+		{"main", `{"main":"lib/main.cjs"}`, []string{"lib/main.cjs"}, "lib/main.cjs"},
+		{"main that a build creates", `{"main":"dist/a.js","scripts":{"build":"tsc"}}`, nil, "dist/a.js"},
+		{"main left at its default", `{"main":"index.js","scripts":{"start":"nodemon"}}`, []string{"server.js"}, "server.js"},
+		{"usual name", `{}`, []string{"src/app.js"}, "src/app.js"},
+		{"unsafe for YAML", `{"main":"a\"], x: [\"b.js","scripts":{"start":"node a\"b.js"}}`, nil, "index.js"},
+		{"nothing known", `{}`, nil, "index.js"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, "package.json", tt.pkg)
+			for _, f := range tt.files {
+				writeFile(t, dir, f, "")
+			}
+			res, err := (&Pack{}).Detect(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := res.Metadata["entrypoint"]; got != tt.want {
+				t.Errorf("entrypoint = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
