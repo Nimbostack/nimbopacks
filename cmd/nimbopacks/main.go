@@ -462,8 +462,10 @@ what you scanned is what you push:
   nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
   nimbopacks push --image output/image.tar --tag ghcr.io/myorg/myapp:v1.2.3
 
+On arm64 the SBOM is sbom-aarch64.spdx.json; the build prints its name.
+
 The file is checked first, and nothing is sent if it is damaged. It uses your
-'docker login' credentials and needs neither nimpack.yaml nor the toolchain.`,
+'docker login' credentials, sends them only over HTTPS, and needs neither nimpack.yaml nor the toolchain.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if caCertPath == "" {

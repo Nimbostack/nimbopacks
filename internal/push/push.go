@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -36,16 +37,15 @@ func Archive(ctx context.Context, path, tag string, tlsConfig *tls.Config) (_ st
 	}
 	defer func() { err = errors.Join(err, a.close()) }()
 
-	opts := []remote.Option{
+	transport := remote.DefaultTransport.(*http.Transport).Clone()
+	if tlsConfig != nil {
+		transport.TLSClientConfig = tlsConfig
+	}
+	pusher, err := remote.NewPusher(
 		remote.WithContext(ctx),
 		remote.WithAuthFromKeychain(authn.NewMultiKeychain(authn.DefaultKeychain, github.Keychain)),
-	}
-	if tlsConfig != nil {
-		transport := remote.DefaultTransport.(*http.Transport).Clone()
-		transport.TLSClientConfig = tlsConfig
-		opts = append(opts, remote.WithTransport(transport))
-	}
-	pusher, err := remote.NewPusher(opts...)
+		remote.WithTransport(encryptedLogin{transport}),
+	)
 	if err != nil {
 		return "", err
 	}
@@ -65,6 +65,23 @@ func Archive(ctx context.Context, path, tag string, tlsConfig *tls.Config) (_ st
 		return "", fmt.Errorf("pushing %s: %w", dst, err)
 	}
 	return sum(a.index).String(), nil
+}
+
+// encryptedLogin refuses to send credentials over plain HTTP to another
+// machine. For a private address, go-containerregistry tries HTTP when HTTPS
+// fails or is slow, so anyone who can block HTTPS could collect the login.
+type encryptedLogin struct{ next http.RoundTripper }
+
+func (t encryptedLogin) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != "https" && r.Header.Get("Authorization") != "" && !isLoopback(r.URL.Hostname()) {
+		return nil, fmt.Errorf("refusing to send the registry login to %s without encryption; the registry needs HTTPS", r.URL.Host)
+	}
+	return t.next.RoundTrip(r)
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 // manifest is sent as it is in the archive, never parsed and written again.

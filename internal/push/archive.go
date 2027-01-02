@@ -126,6 +126,9 @@ func (a *archive) readIndex() error {
 		if got := sum(raw); got != desc.Digest {
 			return fmt.Errorf("the image manifest %s has digest %s", desc.Digest, got)
 		}
+		if desc.Size != int64(len(raw)) {
+			return fmt.Errorf("the image manifest %s is %d bytes, but index.json says %d", desc.Digest, len(raw), desc.Size)
+		}
 		var manifest v1.Manifest
 		if err := json.Unmarshal(raw, &manifest); err != nil {
 			return fmt.Errorf("parsing the image manifest %s: %w", desc.Digest, err)

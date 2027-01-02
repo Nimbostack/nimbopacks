@@ -174,6 +174,7 @@ func TestArchive_RefusesBadArchives(t *testing.T) {
 		{"altered layer", func(f []file) []file { return replace(f, ".tar.gz", "amd64", "evil!") }, "has digest"},
 		{"altered config", func(f []file) []file { return replace(f, "", `"os":"linux"`, `"os":"other"`) }, "has digest"},
 		{"altered image manifest", func(f []file) []file { return replace(f, "", `{ "schemaVersion"`, `{"schemaVersion"`) }, "has digest"},
+		{"wrong manifest size", func(f []file) []file { return replace(f, "index.json", `"size":`, `"size":1`) }, "index.json says"},
 		{"missing layer", func(f []file) []file { return f[1:] }, "it has no"},
 		{"file twice", func(f []file) []file { return append(f, f[0]) }, "twice"},
 		{"scanned image is another", func(f []file) []file { return replace(f, "manifest.json", "sha256:", "sha256:0") }, "describe different images"},
@@ -290,6 +291,48 @@ func TestArchive_BadInput(t *testing.T) {
 	for _, in := range [][2]string{{text, "r.example/app:1"}, {"does-not-exist.tar", "r.example/app:1"}, {writeArchive(t, testArchive()), "r.example/App:1"}, {writeArchive(t, testArchive()), ""}} {
 		if _, err := Archive(t.Context(), in[0], in[1], nil); err == nil {
 			t.Errorf("%v: want an error", in)
+		}
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestEncryptedLogin(t *testing.T) {
+	tests := []struct {
+		url   string
+		login bool
+		sent  bool
+	}{
+		{"https://10.0.0.5:5000/v2/", true, true},
+		{"http://10.0.0.5:5000/v2/", true, false},
+		{"http://registry.local/v2/", true, false},
+		{"http://10.0.0.5:5000/v2/", false, true},
+		{"http://127.0.0.1:5000/v2/", true, true},
+		{"http://[::1]:5000/v2/", true, true},
+		{"http://localhost:5000/v2/", true, true},
+		{"http://localhost.example/v2/", true, false},
+	}
+	for _, tt := range tests {
+		sent := false
+		next := roundTripper(func(*http.Request) (*http.Response, error) {
+			sent = true
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		})
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.login {
+			req.SetBasicAuth("user", "secret")
+		}
+		res, err := encryptedLogin{next}.RoundTrip(req)
+		if err == nil {
+			res.Body.Close()
+		}
+		if sent != tt.sent || (err == nil) != tt.sent {
+			t.Errorf("%s, login %v: sent = %v, err = %v", tt.url, tt.login, sent, err)
 		}
 	}
 }

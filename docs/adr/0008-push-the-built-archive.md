@@ -43,6 +43,10 @@ digest comparison in B6 is no longer needed.
 **6. Use `github.com/google/go-containerregistry`,** the library apko pushes with. Logins work as before: the
 Docker config, its credential helpers, and `GITHUB_TOKEN` for ghcr.io.
 
+**7. Never send a login over plain HTTP to another machine.** For a private address, the library falls back to
+HTTP when HTTPS fails or is slow, so someone on the network who blocks HTTPS could collect the login. apko does
+this too. A registry without HTTPS still works without a login, or on the same machine.
+
 ## Consequences
 
 **Good:**
