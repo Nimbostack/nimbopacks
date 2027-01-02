@@ -89,15 +89,17 @@ path in `nimpack.yaml`.
 
 ```bash
 docker load -i /tmp/custom-ca-certs-sample/image.tar
-docker run --rm --entrypoint sh custom-ca-certs-sample:latest-amd64 -c \
-  'grep -l "Nimbopacks Example CA" /etc/ssl/certs/* 2>/dev/null | head -3'
+docker create --name ca-check custom-ca-certs-sample:latest-amd64
+docker cp ca-check:/etc/ssl/certs/nimbopacks-custom-ca.pem /tmp/ca-check.pem
+docker rm ca-check
+openssl x509 -in /tmp/ca-check.pem -noout -subject
 ```
 
 On an arm64 machine the name ends in `-arm64`.
 
-You should see the CA bundle (and/or hash-named symlinks) listing the
-example CA. With `inject_into_image: false`, the same command returns
-nothing — the CA was used during build but not shipped in the image.
+The image has no shell, so this copies the file out instead of running a command inside. You should see
+the subject of the example CA. With `inject_into_image: false`, `docker cp` fails because the file is not
+there: the CA was used during the build but not shipped in the image.
 
 ## 3. Verify the running app trusts it
 
