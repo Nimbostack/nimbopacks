@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,6 +82,7 @@ func TestCheckFlags(t *testing.T) {
 // fakeBackend writes one package per arch and records its inputs.
 type fakeBackend struct {
 	builds []backend.BuildOpts
+	files  []string // in the source directory of the last build
 	images []*backend.BuildResult
 }
 
@@ -92,6 +94,13 @@ func (*fakeBackend) CheckUpdates(context.Context, []string, *types.UpdateConfig)
 
 func (f *fakeBackend) BuildPackage(_ context.Context, _ *types.BuildPlan, o backend.BuildOpts) (*backend.BuildResult, error) {
 	f.builds = append(f.builds, o)
+	f.files = nil
+	if err := fs.WalkDir(os.DirFS(o.SourceDir), ".", func(name string, _ fs.DirEntry, err error) error {
+		f.files = append(f.files, name)
+		return err
+	}); err != nil {
+		return nil, err
+	}
 	packages := filepath.Join(o.WorkDir, "packages")
 	for _, arch := range o.Archs {
 		if err := os.MkdirAll(filepath.Join(packages, arch), 0o755); err != nil {
@@ -186,6 +195,37 @@ func TestBuild_StagedRejectsChangedSource(t *testing.T) {
 	}
 	if len(b.images) != 1 {
 		t.Errorf("%d images assembled, want 1", len(b.images))
+	}
+}
+
+// An image left in the project by an earlier build must not reach the next one.
+func TestBuild_LeavesOutEarlierOutput(t *testing.T) {
+	b, dir := setup(t, "image: {entrypoint: /usr/bin/app}\n")
+	build := func() backend.BuildOpts {
+		t.Helper()
+		if _, err := Build(t.Context(), BuildOptions{SourceDir: dir, BackendName: "fake"}); err != nil {
+			t.Fatal(err)
+		}
+		return b.builds[len(b.builds)-1]
+	}
+	if got := build(); got.SourceDir != dir {
+		t.Errorf("a clean project was built from %s", got.SourceDir)
+	}
+
+	if err := os.Mkdir(filepath.Join(dir, "output"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "output/image.tar", "image")
+	writeFile(t, dir, "output/sbom-x86_64.spdx.json", "{}")
+	got := build()
+	if slices.Contains(b.files, "output/image.tar") || !slices.Contains(b.files, "main.go") {
+		t.Errorf("the backend was given %q", b.files)
+	}
+	if got.ProjectDir != dir {
+		t.Errorf("project directory is %s, want %s", got.ProjectDir, dir)
+	}
+	if _, err := os.Stat(got.SourceDir); !os.IsNotExist(err) {
+		t.Errorf("the copy of the source was left behind: %v", err)
 	}
 }
 
