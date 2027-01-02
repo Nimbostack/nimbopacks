@@ -30,6 +30,30 @@ nimbopacks update --check --format sarif -o results.sarif    # for GitHub code s
 <li>Scanning finds known vulnerabilities. It does not find backdoors or mistakes in your own code.</li>
 </ul>
 
+<h2 id="measured">What to expect from a first scan</h2>
+<p>Expect findings, even in a new image. We scanned one sample of each kind with the default threshold, and five of the six failed.</p>
+<div class="table"><table>
+<thead>
+<tr><th rowspan="2">Sample</th><th rowspan="2" class="num">Packages</th><th colspan="2" class="num">With high or critical CVEs</th><th rowspan="2">Default check</th></tr>
+<tr><th class="num">System</th><th class="num">Application</th></tr>
+</thead>
+<tbody>
+<tr><th><a href="{{repo "samples/go/rest"}}">Go, standard library</a></th><td class="num">3</td><td class="num">0</td><td class="num">0</td><td><span class="pass">Passes</span></td></tr>
+<tr><th><a href="{{repo "samples/web/static"}}">Static site, nginx</a></th><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/python/fastapi"}}">Python, FastAPI</a></th><td class="num">36</td><td class="num">5</td><td class="num">1</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/node/express"}}">Node.js, Express</a></th><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">30</td><td class="num">6</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">51</td><td class="num">3</td><td class="num">12</td><td><span class="fail">Fails</span></td></tr>
+</tbody></table></div>
+<p><strong>System</strong> counts the Wolfi packages with at least one high or critical finding. <strong>Application</strong> counts the libraries that come with the application.</p>
+<ul>
+<li><strong>glibc is in all five that failed.</strong> The scan listed no fixed version for this C library, so building again did not help that day. We have not assessed whether each finding affects Wolfi’s build of it.</li>
+<li><strong>Some runtimes have findings too,</strong> such as Node.js 20 and .NET 8.</li>
+<li><strong>Most Java findings come from old dependencies.</strong> The sample pins an older Spring Boot version.</li>
+<li><strong>The Go image passes</strong> because it has three packages and no glibc.</li>
+</ul>
+<p class="caption">nimbopacks {{.Release}}, x86_64, 2 January 2027. Vulnerability data changes daily, so your results will differ.</p>
+
 <h2 id="fix">What to do about a finding</h2>
 <div class="table"><table>
 <thead><tr><th>It is in</th><th>Do this</th></tr></thead>
@@ -38,8 +62,6 @@ nimbopacks update --check --format sarif -o results.sarif    # for GitHub code s
 <tr><th>A library in your application</th><td>Update the dependency in your project, then build again.</td></tr>
 <tr><th>Something that does not affect you</th><td>Record why in <code>.grype.yaml</code>, as shown next.</td></tr>
 </tbody></table></div>
-
-<p>Expect findings on your first scan. On 2 January 2027, five of our six measured samples failed the default check, mostly because of glibc: see the <a href="index.html">table on the home page</a>.</p>
 
 <h2 id="triage">Ignore a finding on purpose</h2>
 <p>A <code>.grype.yaml</code> in the project root is used automatically. Say why each entry is there:</p>

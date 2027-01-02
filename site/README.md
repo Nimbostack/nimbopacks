@@ -19,7 +19,7 @@ In a page, `{{file "samples/go/rest/nimpack.yaml"}}` shows a file of this reposi
 one. The build fails if it does not exist.
 
 **Say only what the code does.** Check a claim against the code, not against other documentation. Numbers on the home
-page come from real builds and carry their date; measure all of them again when you change one.
+and CVE scanning pages come from the same real builds and carry their date; measure all of them again when you change one.
 
 **For each release,** change `release` in `build.go` and the version in `examples/` and `pages/`, and run the pipelines
 again before you keep the "How this was checked" notes on the CI page.

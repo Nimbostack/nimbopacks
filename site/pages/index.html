@@ -41,22 +41,19 @@
 
 <section class="band"><div class="stack">
 <h2>Six stacks, measured</h2>
-<p>We built one sample of each kind and scanned it with <code>update --check</code>, which fails on high and critical findings. Most samples fail it. Small images have fewer packages to go wrong, but they are not free of vulnerabilities.</p>
+<p>One sample of each kind, built with nimbopacks {{.Release}}. An image holds your application and the packages it needs, so its size depends mostly on the runtime.</p>
 <div class="table"><table>
-<thead>
-<tr><th rowspan="2">Sample</th><th rowspan="2" class="num">Image archive</th><th rowspan="2" class="num">Packages</th><th colspan="2" class="num">With high or critical CVEs</th><th rowspan="2">Default check</th></tr>
-<tr><th class="num">System</th><th class="num">Application</th></tr>
-</thead>
+<thead><tr><th>Sample</th><th class="num">Image archive</th><th class="num">Packages</th></tr></thead>
 <tbody>
-<tr><th><a href="{{repo "samples/go/rest"}}">Go, standard library</a></th><td class="num">2.7 MB</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td><span class="pass">Passes</span></td></tr>
-<tr><th><a href="{{repo "samples/web/static"}}">Static site, nginx</a></th><td class="num">8.5 MB</td><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
-<tr><th><a href="{{repo "samples/python/fastapi"}}">Python, FastAPI</a></th><td class="num">39.1 MB</td><td class="num">36</td><td class="num">5</td><td class="num">1</td><td><span class="fail">Fails</span></td></tr>
-<tr><th><a href="{{repo "samples/node/express"}}">Node.js, Express</a></th><td class="num">50.0 MB</td><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
-<tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">74.3 MB</td><td class="num">30</td><td class="num">6</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
-<tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">99.2 MB</td><td class="num">51</td><td class="num">3</td><td class="num">12</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/go/rest"}}">Go, standard library</a></th><td class="num">2.7 MB</td><td class="num">3</td></tr>
+<tr><th><a href="{{repo "samples/web/static"}}">Static site, nginx</a></th><td class="num">8.5 MB</td><td class="num">28</td></tr>
+<tr><th><a href="{{repo "samples/python/fastapi"}}">Python, FastAPI</a></th><td class="num">39.1 MB</td><td class="num">36</td></tr>
+<tr><th><a href="{{repo "samples/node/express"}}">Node.js, Express</a></th><td class="num">50.0 MB</td><td class="num">28</td></tr>
+<tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">74.3 MB</td><td class="num">30</td></tr>
+<tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">99.2 MB</td><td class="num">51</td></tr>
 </tbody></table></div>
-<p>The system findings that recur in five of the six are in glibc, the C library, and the scan listed no fixed version for them. The Java ones are mostly in the older Spring and Tomcat versions the sample pins. <a href="scanning.html#fix">What to do about a finding</a></p>
-<p class="caption">x86_64, 2 January 2027. Packages and vulnerability data change daily, so your numbers will differ. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
+<p>Small does not mean free of vulnerabilities: five of these six had high or critical findings when we scanned them. <a href="scanning.html#measured">See the scan results and what they mean</a></p>
+<p class="caption">x86_64, 2 January 2027. Packages change daily, so your numbers will differ. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
 </div></section>
 
 <section class="band"><div class="stack">
