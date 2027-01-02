@@ -114,6 +114,8 @@ func (p *Pack) Plan(_ context.Context, srcDir string, cfg *types.NimpackConfig) 
 		}
 	}
 
+	tags := goflagsTags(cfg.Build.Options["GOFLAGS"])
+
 	// Determine build target.
 	// Prefer explicit ENTRYPOINT from config; fall back to scanning the source.
 	target := "."
@@ -126,16 +128,7 @@ func (p *Pack) Plan(_ context.Context, srcDir string, cfg *types.NimpackConfig) 
 	if cfg.Build.Command != "" {
 		melange.Pipeline = []types.MelangePipelineStep{{Runs: cfg.Build.Command}}
 	} else {
-		melange.Pipeline = []types.MelangePipelineStep{
-			{
-				Uses: "go/build",
-				With: map[string]string{
-					"packages": target,
-					"output":   name,
-					"ldflags":  "-s -w",
-				},
-			},
-		}
+		melange.Pipeline = []types.MelangePipelineStep{goBuildStep(target, name, tags)}
 	}
 
 	// Handle multi-artifact builds.
@@ -145,14 +138,7 @@ func (p *Pack) Plan(_ context.Context, srcDir string, cfg *types.NimpackConfig) 
 			if a.Command != "" {
 				melange.Pipeline = append(melange.Pipeline, types.MelangePipelineStep{Runs: a.Command})
 			} else {
-				melange.Pipeline = append(melange.Pipeline, types.MelangePipelineStep{
-					Uses: "go/build",
-					With: map[string]string{
-						"packages": a.Source,
-						"output":   a.Name,
-						"ldflags":  "-s -w",
-					},
-				})
+				melange.Pipeline = append(melange.Pipeline, goBuildStep(a.Source, a.Name, tags))
 			}
 		}
 	}
@@ -163,6 +149,27 @@ func (p *Pack) Plan(_ context.Context, srcDir string, cfg *types.NimpackConfig) 
 	plan := &types.BuildPlan{Melange: melange, Apko: apko}
 	pack.ApplyConfig(plan, cfg)
 	return plan, nil
+}
+
+func goBuildStep(packages, output, tags string) types.MelangePipelineStep {
+	with := map[string]string{"packages": packages, "output": output, "ldflags": "-s -w"}
+	if tags != "" {
+		with["tags"] = tags
+	}
+	return types.MelangePipelineStep{Uses: "go/build", With: with}
+}
+
+// goflagsTags returns the build tags in GOFLAGS. melange's go/build step passes
+// its own -tags to the go command, which overrides the one in GOFLAGS, so the
+// tags have to go through that step.
+func goflagsTags(goflags string) string {
+	tags := ""
+	for flag := range strings.FieldsSeq(goflags) {
+		if v, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "tags="); ok {
+			tags = v
+		}
+	}
+	return tags
 }
 
 func findEntrypoint(srcDir string) string {

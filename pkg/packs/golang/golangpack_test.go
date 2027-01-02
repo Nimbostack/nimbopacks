@@ -144,3 +144,29 @@ func TestPlan_GoOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestPlan_GoflagsTags(t *testing.T) {
+	for goflags, want := range map[string]string{
+		"":                                "",
+		"-trimpath":                       "",
+		"-trimpath -tags=feature":         "feature",
+		"--tags=a,b -mod=mod":             "a,b",
+		"-tags=first -tags=second":        "second",
+		"-ldflags=-X=main.tags=x -a=tags": "",
+	} {
+		cfg := &types.NimpackConfig{
+			Project: types.ProjectMeta{Name: "a", Version: "1"},
+			Build:   types.BuildConfig{Options: map[string]string{"GOFLAGS": goflags}},
+		}
+		for _, artifacts := range [][]types.Artifact{nil, {{Name: "b", Source: "./cmd/b"}}} {
+			cfg.Artifacts = artifacts
+			plan, err := (&Pack{}).Plan(t.Context(), t.TempDir(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := plan.Melange.Pipeline[0].With["tags"]; got != want {
+				t.Errorf("GOFLAGS %q, %d artifacts: tags = %q, want %q", goflags, len(artifacts), got, want)
+			}
+		}
+	}
+}
