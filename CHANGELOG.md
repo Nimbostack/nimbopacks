@@ -5,6 +5,16 @@ while the major version is 0, a change to the configuration surface is a minor b
 
 ## Unreleased
 
+- **New: `nimbopacks push --image <image.tar> --tag <ref>`** pushes an image that was already built, so what you
+  scanned is what you push. Before, a separate push step assembled the image again and could get newer packages.
+  `build --push` now sends the archive it built too, and a failed push leaves the tag where it was. Add
+  `--digest` to refuse any other image than the one you built. (ADR-0008)
+- **Security: a registry login is never sent over plain HTTP to another machine.** Before, `--push` to a private
+  address could fall back to HTTP. A registry that needs a login now needs HTTPS.
+- **Changed: `CGO_ENABLED` and `GOFLAGS` under `build.options` now work for Go.** The Go templates have always
+  set `CGO_ENABLED: "0"`, but it was ignored and cgo was on. **If your Go application needs cgo** (for example
+  `mattn/go-sqlite3`), set `CGO_ENABLED: "1"`, or it can build and then fail when it runs.
+  `-ldflags` inside `GOFLAGS` still has no effect; use `build.command` for that.
 - **Fixed: a build no longer packs an earlier image into the new one.** With `-o output` inside the project, the
   second build copied `output/image.tar` and its SBOM into the image. Images, SBOMs and stages that nimbopacks
   wrote are now left out of the source, in any directory, and the build lists them. Your own files next to them

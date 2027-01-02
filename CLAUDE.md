@@ -36,6 +36,7 @@ internal/
   source/              Fetches source.git in a bubblewrap sandbox; checks the tree; overlay
   stage/               Reads and writes --stage directories (one arch per runner)
   toolchain/           Auto-download/manage melange + apko + grype binaries
+  push/                Checks an image tarball and sends it to a registry unchanged
   update/              CVE scanning: grype invocation, SBOM resolution, formatters
   cache/               Build work-dir + cache management
   utils/               tlsutil: custom CA certificate handling
