@@ -44,6 +44,7 @@ pkg/
   templates/           Embedded nimpack.yaml templates (go:embed) + loader
   backend/             Build backend abstraction; backend/wolfi/ is the only implementation
 samples/               Buildable example app per template + enterprise showcases
+site/                  GitHub Pages site and its generator; see site/README.md
 ```
 
 Note: packs, templates, and backend live under `pkg/` (public); everything else

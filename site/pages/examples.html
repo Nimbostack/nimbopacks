@@ -1,0 +1,67 @@
+<p class="lead">The first sections show the real <code>nimpack.yaml</code> of small applications in the repository. Copy the one closest to yours, or clone the repository and build it as it is. Later sections cover special cases.</p>
+
+<h2 id="go">Go</h2>
+<p>A standard-library HTTP server. The image holds the program, CA certificates and the base file layout.</p>
+{{file "samples/go/rest/nimpack.yaml"}}
+<p>Also: <a href="{{repo "samples/go/grpc"}}">gRPC</a>.</p>
+
+<h2 id="node">Node.js</h2>
+<p>An Express API. <code>build.command</code> replaces the default install step, here to leave out development dependencies.</p>
+{{file "samples/node/express/nimpack.yaml"}}
+<p>Also: <a href="{{repo "samples/node/fastify"}}">Fastify</a>, <a href="{{repo "samples/node/hono"}}">Hono</a>, <a href="{{repo "samples/node/nestjs"}}">NestJS</a> and <a href="{{repo "samples/node/nextjs"}}">Next.js</a>.</p>
+
+<h2 id="python">Python</h2>
+<p>FastAPI served by uvicorn, with its dependencies installed into <code>/app</code>.</p>
+{{file "samples/python/fastapi/nimpack.yaml"}}
+<p>Also: <a href="{{repo "samples/python/django"}}">Django with gunicorn</a>.</p>
+
+<h2 id="java">Java</h2>
+<p>Spring Boot built with Maven. The JDK stays in the build; the image gets only the Java runtime.</p>
+{{file "samples/java/maven/nimpack.yaml"}}
+<p>Also: <a href="{{repo "samples/java/gradle"}}">Gradle</a>, <a href="{{repo "samples/java/quarkus"}}">Quarkus</a>, <a href="{{repo "samples/java/micronaut"}}">Micronaut</a> and <a href="{{repo "samples/java/webflux"}}">WebFlux</a>.</p>
+
+<h2 id="dotnet">.NET</h2>
+<p>An ASP.NET Core Web API. The SDK stays in the build; the image gets the runtime.</p>
+{{file "samples/dotnet/webapi/nimpack.yaml"}}
+<p>Also: <a href="{{repo "samples/dotnet/minimal-api"}}">minimal API</a>, <a href="{{repo "samples/dotnet/grpc"}}">gRPC</a>, <a href="{{repo "samples/dotnet/worker"}}">worker service</a> and <a href="{{repo "samples/dotnet/blazor"}}">Blazor</a>.</p>
+
+<h2 id="web">Static sites</h2>
+<p>HTML files served by nginx on port 8080.</p>
+{{file "samples/web/static/nimpack.yaml"}}
+<p>Also: a <a href="{{repo "samples/web/spa"}}">React app built with Vite</a>, a <a href="{{repo "samples/web/hugo"}}">Hugo site</a>, and a site with <a href="{{repo "samples/web/custom-nginx"}}">its own nginx.conf</a>.</p>
+
+<h2 id="monorepo">Several programs in one image</h2>
+<p>List each one under <code>artifacts</code>. This .NET solution puts an API and a worker in one image; the image starts the API.</p>
+{{file "samples/dotnet/monorepo/nimpack.yaml"}}
+
+<h2 id="upstream">Someone else’s repository</h2>
+<p><code>source.git</code> builds a pinned commit of another repository instead of your project directory. A tag can be moved, so the commit is required and decides what is built.</p>
+{{file "site/examples/nimpack/upstream.yaml"}}
+{{diagram "upstream" "Nimbopacks checks the URL and the allowed hosts, then asks git, running in a sandbox, to fetch one commit over HTTPS without redirects. It refuses links that leave the tree, removes the .git directory, copies the overlay on top, and builds as usual."}}
+<p>In CI that builds pull requests, set <code>NIMBOPACKS_SOURCE_HOSTS</code> to the hosts you allow. See <a href="cli.html#environment">environment variables</a> for private repositories.</p>
+
+<h2 id="multi-arch">x86_64 and arm64 in one image</h2>
+{{file "site/examples/nimpack/multi-arch.yaml"}}
+<p>On one machine, the other architecture runs under emulation, which is slow for large projects. To avoid that, build each half on its own machine and combine them:</p>
+{{code "bash" `nimbopacks build --stage packages --arch x86_64  -o stage-x86_64     # on x86_64
+nimbopacks build --stage packages --arch aarch64 -o stage-aarch64    # on arm64
+nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64 \
+  --tag ghcr.io/myorg/my-app:v1.0.0 --push`}}
+{{diagram "multi-arch" "The same nimpack.yaml and source go to an x86_64 machine and an arm64 machine. Each runs nimbopacks build with --stage packages and writes a stage directory. Any machine then combines both with --stage image into one image for both architectures."}}
+<p>All three commands need the same configuration and source files; nimbopacks refuses stages that differ. It cannot tell whether someone replaced the packages in a stage directory, so move those only through storage you trust.</p>
+
+<h2 id="layers">Images with several layers</h2>
+<p>By default an image has one layer. With <code>layering</code>, packages that come from the same upstream project share a layer, so an update to one of them changes less of the image.</p>
+{{file "samples/showcase/layering/nimpack.yaml"}}
+
+<h2 id="private-ca">A private certificate authority</h2>
+<p>For a company proxy or an internal registry. The certificate is used during the build and, unless you turn that off, trusted by the finished image too.</p>
+{{file "samples/showcase/custom-ca-certs/nimpack.yaml"}}
+
+<h2 id="templates">All templates</h2>
+<p><code>nimbopacks init &lt;template&gt;</code> writes a starting <code>nimpack.yaml</code> for any of these.</p>
+<div class="table"><table>
+<thead><tr><th>Template</th><th>For</th></tr></thead>
+<tbody>{{range templates}}
+<tr><th><code class="nowrap">{{.Name}}</code></th><td>{{.Description}}</td></tr>{{end}}
+</tbody></table></div>

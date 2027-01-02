@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#050409">
+<title>{{if eq .Page.Name "index"}}nimbopacks: container images with a packing slip{{else}}{{.Page.Title}} · nimbopacks{{end}}</title>
+<meta name="description" content="{{.Page.Description}}">
+{{if eq .Page.Name "404"}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{.Page.Title}}">
+<meta property="og:description" content="{{.Page.Description}}">
+<meta property="og:url" content="{{.Canonical}}">{{end}}
+<link rel="icon" href="{{.Base}}static/icon.svg" type="image/svg+xml">
+<link rel="preload" href="{{.Base}}static/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{.Base}}static/site.css">
+<script src="{{.Base}}static/site.js" defer></script>
+</head>
+<body class="page-{{.Page.Name}}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="{{.Base}}index.html"><img src="{{.Base}}static/icon.svg" width="26" height="26" alt="">NIMBO<span>PACKS</span></a>
+  <nav aria-label="Main">
+    {{- $current := .Page.Name}}{{$base := .Base}}
+    {{- range .Pages}}{{if .Nav}}
+    <a href="{{$base}}{{.Name}}.html"{{if eq .Name $current}} aria-current="page"{{end}}>{{.Nav}}</a>{{end}}{{end}}
+  </nav>
+  <a class="cta" href="{{.RepoURL}}">GitHub</a>
+</header>
+{{if or (eq .Page.Name "index") (eq .Page.Name "404")}}<main id="main">
+{{.Body}}
+</main>{{else}}<div class="doc">
+<aside class="toc"><nav aria-label="On this page"><p>On this page</p><ul>
+{{- range .Headings}}
+<li><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}
+</ul></nav></aside>
+<main id="main">
+<h1>{{.Page.Title}}</h1>
+{{.Body}}
+</main>
+</div>{{end}}
+<footer>
+  <p>Written for nimbopacks {{.Release}}. Before 1.0, the configuration can change between minor versions, so read the <a href="{{.RepoURL}}/blob/main/CHANGELOG.md">changelog</a> before you upgrade.</p>
+  <p><a href="https://nimbostack.com">Nimbostack</a> · <a href="{{.RepoURL}}">Source</a> · <a href="{{.RepoURL}}/issues">Issues</a> · <a href="{{.RepoURL}}/blob/main/SECURITY.md">Report a vulnerability</a> · <a href="{{.RepoURL}}/blob/main/LICENSE">Apache 2.0</a></p>
+</footer>
+</body>
+</html>

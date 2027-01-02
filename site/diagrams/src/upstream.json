@@ -1,0 +1,79 @@
+{
+ "schema_version": 1,
+ "diagram_type": "sequence",
+ "meta": {
+  "title": "Building a pinned upstream commit",
+  "locale": "en",
+  "output": "upstream.html",
+  "quality_profile": "showcase"
+ },
+ "participants": [
+  {
+   "id": "n",
+   "type": "backend",
+   "label": "nimbopacks",
+   "sublabel": "Your machine"
+  },
+  {
+   "id": "s",
+   "type": "security",
+   "label": "git",
+   "sublabel": "In a sandbox"
+  },
+  {
+   "id": "h",
+   "type": "external",
+   "label": "Git host",
+   "sublabel": "Upstream repository"
+  },
+  {
+   "id": "b",
+   "type": "backend",
+   "label": "Build",
+   "sublabel": "melange and apko"
+  }
+ ],
+ "messages": [
+  {
+   "id": "m0",
+   "from": "n",
+   "to": "s",
+   "y": 200,
+   "label": "Fetch this commit",
+   "variant": "emphasis",
+   "note": "nimbopacks first checks the URL and the allowed hosts"
+  },
+  {
+   "id": "m1",
+   "from": "s",
+   "to": "h",
+   "y": 280,
+   "label": "HTTPS only, no redirects"
+  },
+  {
+   "id": "m2",
+   "from": "h",
+   "to": "s",
+   "y": 320,
+   "label": "Source at pinned commit",
+   "variant": "return"
+  },
+  {
+   "id": "m3",
+   "from": "s",
+   "to": "n",
+   "y": 360,
+   "label": "Checkout",
+   "variant": "return",
+   "note": "Refuse links that leave the tree, remove .git, copy the overlay on top"
+  },
+  {
+   "id": "m4",
+   "from": "n",
+   "to": "b",
+   "y": 460,
+   "label": "Build as usual",
+   "variant": "emphasis"
+  }
+ ]
+}

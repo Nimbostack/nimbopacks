@@ -1,0 +1,18 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  generateName: nimbopacks-
+spec:
+  taskRef:
+    name: nimbopacks
+  params:
+    - name: repo
+      value: https://github.com/Nimbostack/nimbopacks
+    - name: directory
+      value: samples/go/rest
+    - name: image
+      value: ghcr.io/myorg/go-rest:v1.0.0
+  workspaces:
+    - name: registry-login
+      secret:
+        secretName: registry-login

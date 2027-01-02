@@ -1,0 +1,165 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "What a repository can and cannot do",
+  "locale": "en",
+  "output": "trust.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "external": {
+     "label": "Comes with the repository"
+    },
+    "backend": {
+     "label": "What nimbopacks does"
+    },
+    "security": {
+     "label": "Cannot be reached"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "u",
+   "label": "Untrusted repository"
+  },
+  {
+   "id": "g",
+   "label": "nimbopacks"
+  },
+  {
+   "id": "EX",
+   "label": "Out of reach",
+   "variant": "exception"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "cfg",
+   "lane": "u",
+   "col": 0,
+   "type": "external",
+   "icon": "doc",
+   "label": "nimpack.yaml",
+   "sublabel": "Build config"
+  },
+  {
+   "id": "code",
+   "lane": "u",
+   "col": 2,
+   "type": "external",
+   "icon": "frontend",
+   "label": "Source code",
+   "sublabel": "And dependencies"
+  },
+  {
+   "id": "pol",
+   "lane": "u",
+   "col": 4,
+   "type": "external",
+   "icon": "edit",
+   "label": ".grype.yaml",
+   "sublabel": "Triage policy"
+  },
+  {
+   "id": "check",
+   "lane": "g",
+   "col": 0,
+   "type": "backend",
+   "icon": "filter",
+   "label": "Validate config",
+   "sublabel": "Paths stay in project"
+  },
+  {
+   "id": "sand",
+   "lane": "g",
+   "col": 2,
+   "type": "backend",
+   "icon": "terminal",
+   "label": "Run in sandbox",
+   "sublabel": "Without your files"
+  },
+  {
+   "id": "tri",
+   "lane": "g",
+   "col": 4,
+   "type": "backend",
+   "icon": "eye",
+   "label": "Read triage",
+   "sublabel": "Triage settings only"
+  },
+  {
+   "id": "tgt",
+   "lane": "EX",
+   "col": 0,
+   "type": "security",
+   "icon": "upload",
+   "label": "Push target",
+   "sublabel": "Only from --tag"
+  },
+  {
+   "id": "sec",
+   "lane": "EX",
+   "col": 2,
+   "type": "security",
+   "icon": "key",
+   "label": "Your secrets",
+   "sublabel": "And home directory"
+  },
+  {
+   "id": "fil",
+   "lane": "EX",
+   "col": 4,
+   "type": "security",
+   "icon": "lock",
+   "label": "Other files",
+   "sublabel": "Outside the project"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "from": "cfg",
+   "to": "check",
+   "label": "Load"
+  },
+  {
+   "id": "e1",
+   "from": "code",
+   "to": "sand",
+   "label": "Build"
+  },
+  {
+   "id": "e2",
+   "from": "pol",
+   "to": "tri",
+   "label": "Scan"
+  },
+  {
+   "id": "e3",
+   "from": "check",
+   "to": "tgt",
+   "label": "Cannot choose",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "e4",
+   "from": "sand",
+   "to": "sec",
+   "label": "Cannot read",
+   "role": "error",
+   "variant": "security"
+  },
+  {
+   "id": "e5",
+   "from": "tri",
+   "to": "fil",
+   "label": "Cannot write",
+   "role": "error",
+   "variant": "security"
+  }
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "How nimbopacks builds an image",
+  "locale": "en",
+  "output": "how-it-works.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "frontend": {
+     "label": "Your input"
+    },
+    "database": {
+     "label": "Files"
+    },
+    "backend": {
+     "label": "Build steps"
+    },
+    "security": {
+     "label": "CVE scan"
+    },
+    "external": {
+     "label": "Package source"
+    }
+   }
+  }
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "src",
+   "type": "frontend",
+   "icon": "doc",
+   "label": "Your source code",
+   "sublabel": "Application",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "tpl",
+   "type": "frontend",
+   "icon": "edit",
+   "label": "Template",
+   "sublabel": "Starting config",
+   "row": 2,
+   "col": 0
+  },
+  {
+   "id": "cfg",
+   "type": "database",
+   "icon": "doc",
+   "label": "nimpack.yaml",
+   "sublabel": "Single source of truth",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "pack",
+   "type": "backend",
+   "icon": "brain",
+   "label": "Language pack",
+   "sublabel": "Plans the build",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "melange",
+   "type": "backend",
+   "icon": "tool",
+   "label": "melange",
+   "sublabel": "Compiles in a sandbox",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "wolfi",
+   "type": "external",
+   "icon": "cloud",
+   "label": "Wolfi packages",
+   "sublabel": "Package repository",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "apko",
+   "type": "backend",
+   "icon": "gateway",
+   "label": "apko",
+   "sublabel": "Assembles the image",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "image",
+   "type": "database",
+   "icon": "bucket",
+   "label": "OCI image",
+   "sublabel": "Ready to push",
+   "row": 1,
+   "col": 3
+  },
+  {
+   "id": "sbom",
+   "type": "database",
+   "icon": "doc",
+   "label": "SBOM",
+   "sublabel": "Package list",
+   "row": 2,
+   "col": 3
+  },
+  {
+   "id": "grype",
+   "type": "security",
+   "icon": "search",
+   "label": "grype",
+   "sublabel": "Scans for CVEs",
+   "row": 0,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "nimbopacks build",
+   "wraps": [
+    "pack",
+    "melange",
+    "apko"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "c0",
+   "from": "src",
+   "to": "cfg",
+   "label": "init --detect"
+  },
+  {
+   "id": "c1",
+   "from": "tpl",
+   "to": "cfg",
+   "label": "init"
+  },
+  {
+   "id": "c2",
+   "from": "cfg",
+   "to": "pack",
+   "label": "build",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c3",
+   "from": "pack",
+   "to": "melange",
+   "label": "Build plan",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c4",
+   "from": "melange",
+   "to": "apko",
+   "label": "APK package",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c5",
+   "from": "wolfi",
+   "to": "melange",
+   "label": "Build packages"
+  },
+  {
+   "id": "c6",
+   "from": "wolfi",
+   "to": "apko",
+   "label": "Runtime packages"
+  },
+  {
+   "id": "c7",
+   "from": "apko",
+   "to": "image",
+   "label": "Write image",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c8",
+   "from": "apko",
+   "to": "sbom",
+   "label": "Write SBOM"
+  },
+  {
+   "id": "c9",
+   "from": "image",
+   "to": "grype",
+   "label": "update"
+  },
+  {
+   "id": "c10",
+   "from": "sbom",
+   "to": "grype",
+   "label": "update"
+  }
+ ]
+}

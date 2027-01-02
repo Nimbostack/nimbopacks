@@ -71,6 +71,11 @@ tasks:
       - task: vuln
       - task: gosec
 
+  site:
+    desc: Build the GitHub Pages site into dist/site
+    cmds:
+      - go run ./site -o dist/site
+
   clean:
     desc: Remove build output and coverage artifacts
     cmds:
