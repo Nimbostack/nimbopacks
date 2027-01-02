@@ -1,0 +1,56 @@
+<p class="lead"><code>nimbopacks update</code> builds your image and looks for known vulnerabilities with <a href="https://github.com/anchore/grype">grype</a>. Add <code>--check</code> to make a pipeline fail on them.</p>
+
+{{diagram "cve-gate" "update --check scans the SBOM and the image and compares each finding with --fail-on. With nothing at the threshold it exits 0. Otherwise it exits 1 and CI stops. Then rebuild to get a fix for a system package, update a dependency for an application library, or record the finding in .grype.yaml if it does not affect you."}}
+
+<h2 id="commands">Commands</h2>
+{{code "bash" `nimbopacks update                               # report only, exits 0 after a scan
+nimbopacks update --check                       # fail on high and critical
+nimbopacks update --check --fail-on critical    # fail on critical only
+nimbopacks update --check --format sarif -o results.sarif    # for GitHub code scanning`}}
+<p>To scan an image you already built, pass the image and its SBOM. Repeat <code>--sbom</code> for each architecture.</p>
+{{code "bash" `nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json`}}
+
+<h2 id="exit-codes">Exit codes</h2>
+<div class="table"><table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td>Nothing at or above the threshold</td></tr>
+<tr><td><code>1</code></td><td>At least one finding at or above the threshold. Only with <code>--check</code></td></tr>
+<tr><td><code>2</code></td><td>The scan or the configuration failed, so there is no result</td></tr>
+</tbody></table></div>
+
+<h2 id="two-scans">Why both the SBOM and the image</h2>
+<p>Each finds what the other misses. The SBOM lists the system packages but not the libraries inside your application. The image shows those libraries, but grype misses glibc there. Nimbopacks scans both and merges the findings. <a href="{{repo "docs/adr/0007-scan-the-built-image.md"}}">ADR-0007</a> has the measurements.</p>
+
+<h2 id="clean">What a clean result means</h2>
+<p>Grype recognized no vulnerable package. That is not proof that there is none:</p>
+<ul>
+<li>C code linked statically into a program carries no package information, so it cannot be checked.</li>
+<li>Neither does JavaScript that was bundled into one file.</li>
+<li>Scanning finds known vulnerabilities. It does not find backdoors or mistakes in your own code.</li>
+</ul>
+
+<h2 id="fix">What to do about a finding</h2>
+<div class="table"><table>
+<thead><tr><th>It is in</th><th>Do this</th></tr></thead>
+<tbody>
+<tr><th>A system package</th><td>Build again. A build takes the newest Wolfi package unless you pinned a version in <code>image.packages</code>. If no fixed version exists yet, building again changes nothing: wait for one, remove the package if you do not need it, or assess the finding and record it as shown next.</td></tr>
+<tr><th>A library in your application</th><td>Update the dependency in your project, then build again.</td></tr>
+<tr><th>Something that does not affect you</th><td>Record why in <code>.grype.yaml</code>, as shown next.</td></tr>
+</tbody></table></div>
+
+<p>Expect findings on your first scan. On 2 January 2027, five of our six measured samples failed the default check, mostly because of glibc: see the <a href="index.html">table on the home page</a>.</p>
+
+<h2 id="triage">Ignore a finding on purpose</h2>
+<p>A <code>.grype.yaml</code> in the project root is used automatically. Say why each entry is there:</p>
+{{code "yaml" `ignore:
+  # We never parse untrusted XML. Review again in March.
+  - vulnerability: CVE-2026-12345
+    package:
+      name: libxml2`}}
+<p>This file comes with the repository, so it may only choose which findings count, with settings such as <code>ignore</code>, <code>exclude</code> and <code>vex-documents</code>. Nimbopacks ignores the rest and warns you. For other grype settings, use a file outside the project and pass it with <code>--grype-config</code>.</p>
+<p><code>update.pinned</code> in <code>nimpack.yaml</code> is different: it marks a system package you hold back on purpose, and its findings still fail the check.</p>
+
+<h2 id="formats">Report formats</h2>
+<p>Choose with <code>--format</code>: <code>text</code> (the default), <code>table</code>, <code>json</code> or <code>sarif</code>. With <code>-o</code> the report goes to a file.</p>
+<p>The <a href="{{repo "samples/showcase/cve-patching"}}">CVE patching sample</a> walks through the whole cycle.</p>

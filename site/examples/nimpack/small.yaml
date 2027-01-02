@@ -1,0 +1,10 @@
+schema_version: "1"
+project:
+  name: my-app
+  version: 1.0.0
+build:
+  pack: golang
+image:
+  entrypoint: /usr/bin/my-app
+  packages:
+    - ca-certificates-bundle

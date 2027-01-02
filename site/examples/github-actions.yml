@@ -1,0 +1,56 @@
+# Save as .github/workflows/image.yml.
+name: Image
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      security-events: write # upload the scan report
+    env:
+      NIMBOPACKS_VERSION: v0.3.0
+      IMAGE: ghcr.io/myorg/myapp:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+
+      - name: Install nimbopacks
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 blocks the user namespaces that bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          go install "github.com/Nimbostack/nimbopacks/cmd/nimbopacks@$NIMBOPACKS_VERSION"
+          nimbopacks toolchain install
+
+      - name: Build packages
+        run: nimbopacks build --stage packages -o stage
+
+      - name: Assemble the image
+        run: nimbopacks build --stage image --from stage --tag "$IMAGE" -o output
+
+      - name: Scan
+        run: |
+          nimbopacks update --check --format sarif -o results.sarif \
+            --image output/image.tar --sbom output/sbom-x86_64.spdx.json
+
+      - uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        if: always() && hashFiles('results.sarif') != ''
+        with:
+          sarif_file: results.sarif
+
+      - name: Push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          nimbopacks build --stage image --from stage --tag "$IMAGE" --push

@@ -1,0 +1,118 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Build once, scan it, then push it",
+  "locale": "en",
+  "output": "ci-pipeline.html",
+  "quality_profile": "showcase"
+ },
+ "lanes": [
+  {
+   "id": "p",
+   "label": "Needs the sandbox"
+  },
+  {
+   "id": "j",
+   "label": "No sandbox needed"
+  },
+  {
+   "id": "EX",
+   "label": "Stopped",
+   "variant": "exception"
+  }
+ ],
+ "mainPath": [
+  "build",
+  "asm",
+  "scan",
+  "push"
+ ],
+ "nodes": [
+  {
+   "id": "build",
+   "lane": "p",
+   "col": 0,
+   "type": "backend",
+   "icon": "tool",
+   "label": "Build packages",
+   "sublabel": "--stage packages"
+  },
+  {
+   "id": "asm",
+   "lane": "j",
+   "col": 1,
+   "type": "backend",
+   "icon": "gateway",
+   "label": "Assemble image",
+   "sublabel": "--stage image"
+  },
+  {
+   "id": "scan",
+   "lane": "j",
+   "col": 2,
+   "type": "backend",
+   "icon": "search",
+   "label": "Scan image",
+   "sublabel": "update --check"
+  },
+  {
+   "id": "push",
+   "lane": "j",
+   "col": 4,
+   "type": "backend",
+   "icon": "upload",
+   "label": "Push image",
+   "sublabel": "--stage image --push"
+  },
+  {
+   "id": "stop",
+   "lane": "EX",
+   "col": 2,
+   "type": "security",
+   "icon": "stop",
+   "label": "Exit 1",
+   "sublabel": "Nothing is pushed"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "from": "build",
+   "to": "asm",
+   "label": "Stage directory",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e1",
+   "from": "asm",
+   "to": "scan",
+   "label": "Image and SBOM",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e2",
+   "from": "scan",
+   "to": "push",
+   "label": "Below threshold",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e3",
+   "from": "scan",
+   "to": "stop",
+   "label": "At or above",
+   "role": "error",
+   "variant": "security"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "cyan",
+   "title": "What the push sends",
+   "items": [
+    "The push assembles the image again from the same built packages. Base packages come from Wolfi each time, so a package released between the two steps can change the digest."
+   ]
+  }
+ ]
+}

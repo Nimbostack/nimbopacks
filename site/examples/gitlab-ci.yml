@@ -1,0 +1,48 @@
+# Save as .gitlab-ci.yml next to nimpack.yaml.
+# The build job needs a runner in privileged mode.
+default:
+  image: golang:1.26-bookworm
+
+stages: [build, scan, push]
+
+variables:
+  NIMBOPACKS_VERSION: v0.3.0
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+.nimbopacks:
+  before_script:
+    - go install "github.com/Nimbostack/nimbopacks/cmd/nimbopacks@$NIMBOPACKS_VERSION"
+    - nimbopacks toolchain install
+
+build:
+  extends: .nimbopacks
+  stage: build
+  script:
+    - apt-get update -qq && apt-get install -y -qq bubblewrap
+    - nimbopacks build --stage packages -o stage
+  artifacts:
+    paths: [stage/]
+    expire_in: 1 day
+
+scan:
+  extends: .nimbopacks
+  stage: scan
+  script:
+    - nimbopacks build --stage image --from stage --tag "$IMAGE" -o output
+    - nimbopacks update --check --format json -o cves.json
+      --image output/image.tar --sbom "output/sbom-$(uname -m).spdx.json"
+  artifacts:
+    when: always
+    paths: [output/, cves.json]
+    expire_in: 1 week
+
+push:
+  extends: .nimbopacks
+  stage: push
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - export DOCKER_CONFIG="$(mktemp -d)"
+    - auth="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 -w0)"
+    - printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$auth" > "$DOCKER_CONFIG/config.json"
+    - nimbopacks build --stage image --from stage --tag "$IMAGE" --push

@@ -1,0 +1,75 @@
+<p class="lead"><code>nimpack.yaml</code> sits in the root of your project and decides everything about a build. Detection writes it once; after that, only you change it.</p>
+{{file "site/examples/nimpack/small.yaml"}}
+<p>It is checked before every build and scan. Files over 1 MiB are refused.</p>
+
+<h2 id="project">project</h2>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>schema_version</code></th><td>Write <code>"1"</code>. It is a top-level key.</td></tr>
+<tr><th class="nowrap"><code>project.name</code></th><td>Required. Names the package, and the image if you give no <code>--tag</code>.</td></tr>
+<tr><th class="nowrap"><code>project.version</code></th><td>Required. Version of the package.</td></tr>
+<tr><th class="nowrap"><code>project.description</code></th><td>Optional text, stored in the package.</td></tr>
+</tbody></table></div>
+
+<h2 id="build">build</h2>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>build.pack</code></th><td>Required. <code>dotnet</code>, <code>golang</code>, <code>java</code>, <code>node</code>, <code>python</code> or <code>web</code>.</td></tr>
+<tr><th class="nowrap"><code>build.command</code></th><td>Replaces the pack’s build command.</td></tr>
+<tr><th class="nowrap"><code>build.dependencies</code></th><td>Extra Wolfi packages for the build. They do not go into the image.</td></tr>
+<tr><th class="nowrap"><code>build.options</code></th><td>Settings for the pack, listed below. These are not environment variables.</td></tr>
+<tr><th class="nowrap"><code>build.template</code></th><td>The template this file came from. For information only.</td></tr>
+</tbody></table></div>
+<p>Packs read these options and no others. The Go templates also set <code>CGO_ENABLED</code> and <code>GOFLAGS</code> here, which has no effect today.</p>
+<div class="table"><table><thead><tr><th>Option</th><th>Pack</th><th>Meaning</th></tr></thead><tbody>
+<tr><th><code>ENTRYPOINT</code></th><td>golang</td><td>Go package to build, such as <code>./cmd/server</code></td></tr>
+<tr><th><code>JAR_DIR</code></th><td>java</td><td>Directory the build writes the JAR to</td></tr>
+<tr><th><code>OUTPUT_DIR</code></th><td>web</td><td>Directory with the finished site</td></tr>
+<tr><th><code>NGINX_CONF_PATH</code></th><td>web</td><td>Your own <code>nginx.conf</code>, instead of the generated one</td></tr>
+</tbody></table></div>
+<p>To set an environment variable for the build, put it in <code>build.command</code>. <code>build.env</code> is the old name of <code>build.options</code>; it still works, but is deprecated.</p>
+
+<h2 id="image">image</h2>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>image.packages</code></th><td>Wolfi packages your application needs when it runs.</td></tr>
+<tr><th class="nowrap"><code>image.entrypoint</code></th><td>Program the image starts.</td></tr>
+<tr><th class="nowrap"><code>image.cmd</code></th><td>Its arguments, as a list. The <code>golang</code> pack ignores it.</td></tr>
+<tr><th class="nowrap"><code>image.env</code></th><td>Environment variables set in the image. Do not put secrets here.</td></tr>
+<tr><th class="nowrap"><code>image.run_as</code></th><td>User ID. Default <code>65532</code>. <code>0</code> means root and gives a warning.</td></tr>
+<tr><th class="nowrap"><code>image.archs</code></th><td><code>x86_64</code>, <code>aarch64</code> or both. Default: the machine that builds. <code>amd64</code> and <code>arm64</code> are refused.</td></tr>
+<tr><th class="nowrap"><code>image.labels</code></th><td>OCI annotations. They are also set as image labels.</td></tr>
+<tr><th class="nowrap"><code>image.layering</code></th><td>Leave it out for one layer. Otherwise set <code>strategy: origin</code> and a <code>budget</code> from 1 to 126, the number of layers on top of the metadata layer.</td></tr>
+<tr><th class="nowrap"><code>image.ports</code></th><td>No effect today: nimbopacks warns and ignores it, because apko cannot express it. Use <code>docker run -p</code> as usual.</td></tr>
+</tbody></table></div>
+
+<h2 id="artifacts">artifacts</h2>
+<p>For several programs in one image: a list with one entry for each. Only the <code>dotnet</code> and <code>golang</code> packs use it; the others ignore it. See the <a href="examples.html#monorepo">example</a>.</p>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th><code>name</code></th><td>Name of the artifact. For Go, also the name of the program in <code>/usr/bin</code></td></tr>
+<tr><th><code>source</code></th><td>Its directory, from the project root. For Go, start it with <code>./</code></td></tr>
+<tr><th><code>command</code></th><td>Command that builds it, instead of the pack’s own</td></tr>
+<tr><th><code>dest</code></th><td>.NET: where it goes in the image. If you set <code>command</code>, that command decides instead. Go: no effect</td></tr>
+</tbody></table></div>
+<p>With artifacts, <code>build.command</code> runs once before them for .NET, and is not used for Go.</p>
+
+<h2 id="source">source</h2>
+<p>Builds a commit of another repository instead of the project directory. See the <a href="examples.html#upstream">example</a>.</p>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>source.git.url</code></th><td>Required. An <code>https://</code> address without a user name, password, query or fragment.</td></tr>
+<tr><th class="nowrap"><code>source.git.commit</code></th><td>Required. The full commit ID in lowercase; short ones are refused.</td></tr>
+<tr><th class="nowrap"><code>source.git.ref</code></th><td>Optional tag or branch. The build fails if it no longer points to the commit.</td></tr>
+<tr><th class="nowrap"><code>source.overlay</code></th><td>Optional directory in your project. Its files are copied over the fetched ones.</td></tr>
+</tbody></table></div>
+<p>Build commands can read <code>$NIMBOPACKS_SOURCE_COMMIT</code>, <code>$NIMBOPACKS_SOURCE_URL</code> and <code>$NIMBOPACKS_SOURCE_REF</code>.</p>
+
+<h2 id="update">update</h2>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>update.pinned</code></th><td>Packages you hold back on purpose, as <code>name</code> or <code>name=version</code>. System packages only. Reports mark them <code>[PINNED]</code>; their findings still count.</td></tr>
+<tr><th class="nowrap"><code>update.grype_config</code></th><td>Path of the scan policy in the project, if it is not <code>.grype.yaml</code>.</td></tr>
+</tbody></table></div>
+
+<h2 id="tls">tls</h2>
+<div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>tls.ca_cert_paths</code></th><td>CA certificates in the project, in PEM format.</td></tr>
+<tr><th class="nowrap"><code>tls.ca_dir_path</code></th><td>A directory in the project; every <code>.pem</code> and <code>.crt</code> file in it is used.</td></tr>
+<tr><th class="nowrap"><code>tls.inject_into_image</code></th><td>Whether the finished image trusts them too. Default <code>true</code>.</td></tr>
+</tbody></table></div>
+<p>For a certificate elsewhere on the machine, use <code>--ca-cert</code>. TLS checks cannot be turned off: <code>tls.insecure: true</code> is refused.</p>

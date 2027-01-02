@@ -1,0 +1,18 @@
+schema_version: "1"
+project:
+  name: fabric-peer
+  version: 2.5.10
+source:
+  git:
+    url: https://github.com/hyperledger/fabric
+    commit: 1a81040fedf764d63b75361fb1858e730e17074a # required; decides what is built
+    ref: v2.5.10 # optional; the build fails if the tag has moved
+  overlay: overlay/ # optional; local files copied on top
+build:
+  pack: golang
+  options:
+    ENTRYPOINT: ./cmd/peer
+image:
+  entrypoint: /usr/bin/fabric-peer
+  packages:
+    - ca-certificates-bundle

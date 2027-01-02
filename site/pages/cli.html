@@ -1,0 +1,69 @@
+<p class="lead">Commands work on the current directory unless you name another one. Add <code>--help</code> to any command for its full text.</p>
+
+<h2 id="commands">Commands</h2>
+<div class="table"><table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>nimbopacks init &lt;template&gt;</code></th><td>Write <code>nimpack.yaml</code> from a template</td></tr>
+<tr><th class="nowrap"><code>nimbopacks init --detect</code></th><td>Write <code>nimpack.yaml</code> from what is in the project</td></tr>
+<tr><th class="nowrap"><code>nimbopacks detect</code></th><td>Show what would be detected, without writing anything</td></tr>
+<tr><th class="nowrap"><code>nimbopacks build</code></th><td>Build the image</td></tr>
+<tr><th class="nowrap"><code>nimbopacks update</code></th><td>Build, then report known vulnerabilities</td></tr>
+<tr><th class="nowrap"><code>nimbopacks templates</code></th><td>List the templates</td></tr>
+<tr><th class="nowrap"><code>nimbopacks packs</code></th><td>List the language packs</td></tr>
+<tr><th class="nowrap"><code>nimbopacks status</code></th><td>Show the tools, backends and packs in use</td></tr>
+<tr><th class="nowrap"><code>nimbopacks toolchain install</code></th><td>Download the pinned melange, apko and grype</td></tr>
+<tr><th class="nowrap"><code>nimbopacks toolchain status</code></th><td>Show the installed versions</td></tr>
+<tr><th class="nowrap"><code>nimbopacks toolchain upgrade</code></th><td>Move to the versions this release pins</td></tr>
+<tr><th class="nowrap"><code>nimbopacks toolchain remove</code></th><td>Remove the downloaded tools</td></tr>
+<tr><th class="nowrap"><code>nimbopacks cache info</code></th><td>Show the size and place of the build cache</td></tr>
+<tr><th class="nowrap"><code>nimbopacks cache clean</code></th><td>Delete the build cache</td></tr>
+<tr><th class="nowrap"><code>nimbopacks completion &lt;shell&gt;</code></th><td>Print a completion script for your shell</td></tr>
+<tr><th class="nowrap"><code>nimbopacks version</code></th><td>Print the version</td></tr>
+</tbody></table></div>
+<p><code>init</code> and <code>detect --generate</code> ask before they replace a file, unless you add <code>--force</code>.</p>
+
+<h2 id="build">Flags for build</h2>
+<div class="table"><table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>-t</code>, <code>--tag</code></th><td>Image name and tag. Default <code>&lt;project.name&gt;:latest</code></td></tr>
+<tr><th class="nowrap"><code>-o</code>, <code>--output</code></th><td>Directory for the image and SBOMs. Default: a directory in the build cache</td></tr>
+<tr><th class="nowrap"><code>--push</code></th><td>Push to the registry in <code>--tag</code>, which is then required</td></tr>
+<tr><th class="nowrap"><code>--arch</code></th><td><code>x86_64</code>, <code>aarch64</code>, or both separated by a comma. If <code>image.archs</code> is set, it must list them too</td></tr>
+<tr><th class="nowrap"><code>--stage</code></th><td>Run half a build: <code>packages</code> or <code>image</code></td></tr>
+<tr><th class="nowrap"><code>--from</code></th><td>Stage directory for <code>--stage image</code>. Repeat it for each architecture</td></tr>
+<tr><th class="nowrap"><code>-c</code>, <code>--config</code></th><td>Path to <code>nimpack.yaml</code></td></tr>
+<tr><th class="nowrap"><code>--ca-cert</code></th><td>CA certificate to trust, from anywhere on the machine</td></tr>
+<tr><th class="nowrap"><code>--runner</code></th><td><code>bubblewrap</code> (the default) or <code>docker</code></td></tr>
+<tr><th class="nowrap"><code>--fetch-sandbox</code></th><td>Sandbox for <code>source.git</code>: <code>bubblewrap</code> (the default) or <code>none</code></td></tr>
+<tr><th class="nowrap"><code>--backend</code></th><td>Build backend. <code>wolfi</code> is the only one today</td></tr>
+</tbody></table></div>
+
+<h2 id="update">Flags for update</h2>
+<p><code>--arch</code>, <code>--backend</code>, <code>--config</code>, <code>--fetch-sandbox</code> and <code>--runner</code> work as they do for <code>build</code>.</p>
+<div class="table"><table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>--check</code></th><td>Exit with 1 on findings at or above <code>--fail-on</code></td></tr>
+<tr><th class="nowrap"><code>--fail-on</code></th><td><code>critical</code>, <code>high</code> (the default), <code>medium</code>, <code>low</code> or <code>none</code></td></tr>
+<tr><th class="nowrap"><code>--format</code></th><td><code>text</code> (the default), <code>table</code>, <code>json</code> or <code>sarif</code></td></tr>
+<tr><th class="nowrap"><code>-o</code>, <code>--output</code></th><td>Write the report to a file</td></tr>
+<tr><th class="nowrap"><code>--image</code></th><td>Scan this image archive, every architecture in it, instead of building</td></tr>
+<tr><th class="nowrap"><code>--sbom</code></th><td>Scan this SBOM instead of building. Repeat it for each architecture. Pass <code>--image</code> as well: with only one of them, part of the image is not checked, and a warning says so</td></tr>
+<tr><th class="nowrap"><code>--grype-config</code></th><td>Scan policy to use</td></tr>
+</tbody></table></div>
+
+<h2 id="exit-codes">Exit codes of update</h2>
+<div class="table"><table><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>0</code></td><td>Nothing at or above the threshold, or no <code>--check</code></td></tr>
+<tr><td><code>1</code></td><td>Findings at or above the threshold, with <code>--check</code></td></tr>
+<tr><td><code>2</code></td><td>The scan or the configuration failed</td></tr>
+</tbody></table></div>
+
+<h2 id="environment">Environment variables</h2>
+<div class="table"><table><thead><tr><th>Variable</th><th>Meaning</th></tr></thead><tbody>
+<tr><th class="nowrap"><code>NIMBOPACKS_FAIL_ON</code></th><td>Default for <code>--fail-on</code></td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_FORMAT</code></th><td>Default for <code>--format</code></td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_GRYPE_CONFIG</code></th><td>Default for <code>--grype-config</code></td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_GRYPE_DB_CACHE</code></th><td>Directory for grype’s database</td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_CA_CERT</code></th><td>Default for <code>--ca-cert</code> of <code>build</code></td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_SOURCE_HOSTS</code></th><td>Hosts <code>source.git</code> may fetch from, separated by commas</td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_SOURCE_TOKEN</code></th><td>Token for a private repository. Sent only to the hosts above, and hidden from the build</td></tr>
+<tr><th class="nowrap"><code>NIMBOPACKS_SOURCE_USER</code></th><td>User name for the token. Default <code>x-access-token</code></td></tr>
+<tr><th class="nowrap"><code>TMPDIR</code></th><td>Where build environments are unpacked. Use a disk with room</td></tr>
+</tbody></table></div>

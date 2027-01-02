@@ -1,0 +1,125 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "One image, two architectures",
+  "locale": "en",
+  "output": "multi-arch.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "frontend": {
+     "label": "Inputs"
+    },
+    "backend": {
+     "label": "Commands"
+    },
+    "database": {
+     "label": "Result"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "x",
+   "label": "x86_64 machine"
+  },
+  {
+   "id": "a",
+   "label": "arm64 machine"
+  },
+  {
+   "id": "m",
+   "label": "Any machine"
+  }
+ ],
+ "mainPath": [
+  "cfg",
+  "bx",
+  "merge",
+  "img"
+ ],
+ "nodes": [
+  {
+   "id": "cfg",
+   "lane": "x",
+   "col": 0,
+   "type": "frontend",
+   "icon": "doc",
+   "label": "Same inputs",
+   "sublabel": "nimpack.yaml and source"
+  },
+  {
+   "id": "bx",
+   "lane": "x",
+   "col": 2,
+   "type": "backend",
+   "icon": "tool",
+   "label": "Build x86_64",
+   "sublabel": "--stage packages"
+  },
+  {
+   "id": "ba",
+   "lane": "a",
+   "col": 2,
+   "type": "backend",
+   "icon": "terminal",
+   "label": "Build aarch64",
+   "sublabel": "--stage packages"
+  },
+  {
+   "id": "merge",
+   "lane": "m",
+   "col": 3,
+   "type": "backend",
+   "icon": "gateway",
+   "label": "Combine stages",
+   "sublabel": "--stage image"
+  },
+  {
+   "id": "img",
+   "lane": "m",
+   "col": 5,
+   "type": "database",
+   "icon": "bucket",
+   "label": "One image",
+   "sublabel": "Both architectures"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "from": "cfg",
+   "to": "bx",
+   "label": "Build",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e1",
+   "from": "cfg",
+   "to": "ba",
+   "label": "Build"
+  },
+  {
+   "id": "e2",
+   "from": "bx",
+   "to": "merge",
+   "label": "stage-x86_64",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e3",
+   "from": "ba",
+   "to": "merge",
+   "label": "stage-aarch64"
+  },
+  {
+   "id": "e4",
+   "from": "merge",
+   "to": "img",
+   "label": "Assemble",
+   "variant": "emphasis"
+  }
+ ]
+}

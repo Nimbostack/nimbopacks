@@ -1,0 +1,44 @@
+<p class="lead">A <code>nimpack.yaml</code> can come from someone you do not trust, such as the author of a pull request. This page says what stands between that file and your machine, and where the protection ends.</p>
+
+{{diagram "trust" "Three things come with an untrusted repository. nimpack.yaml is validated and its paths stay in the project, so it cannot choose where the image is pushed. Source code is built in a sandbox, so it cannot read your secrets or home directory. .grype.yaml is read for triage settings only, so it cannot write other files."}}
+
+<h2 id="protects">What is protected</h2>
+<div class="table"><table>
+<thead><tr><th>Yours</th><th>How</th></tr></thead>
+<tbody>
+<tr><th>Your home directory and environment</th><td>Build commands run in a bubblewrap sandbox without them. melange, apko and grype get only the environment variables they need.</td></tr>
+<tr><th>Where images are pushed</th><td>Only <code>--tag</code> decides. <code>--push</code> without <code>--tag</code> is refused, so a configuration file cannot send an image anywhere.</td></tr>
+<tr><th>Files outside the project</th><td>CA certificates, overlays and scan policies named in <code>nimpack.yaml</code> must be inside the project, symbolic links included.</td></tr>
+<tr><th>Private keys</th><td>A CA file may hold certificates only. Anything else stops the build, so a key cannot end up in an image by mistake.</td></tr>
+<tr><th>The build tools</th><td>melange, apko and grype are pinned and checked by SHA-256 before they are installed.</td></tr>
+<tr><th>The sandbox itself</th><td>If bubblewrap is missing, the build fails. It never falls back to Docker unless you ask.</td></tr>
+</tbody></table></div>
+
+<h2 id="limits">What is not protected</h2>
+<ul>
+<li><strong>The network.</strong> Build commands can reach the internet, your local network and services on <code>localhost</code>, because dependencies have to be downloaded. Build untrusted code on a machine that cannot reach anything private.</li>
+<li><strong>Builds with <code>--runner docker</code>.</strong> They run under the host’s Docker daemon, which is a weaker boundary.</li>
+<li><strong>Privileged containers.</strong> In a container, the build step needs privileged mode, and that gives the container control of its host.</li>
+<li><strong>What is in the code.</strong> A malicious dependency ends up in your image like any other.</li>
+<li><strong>Stage directories.</strong> Nimbopacks cannot tell whether someone replaced the packages in one. Move them only through storage you trust.</li>
+</ul>
+
+<h2 id="untrusted">Building untrusted pull requests</h2>
+<ol>
+<li>Use a fresh, isolated runner that is deleted afterwards.</li>
+<li>Set <code>NIMBOPACKS_SOURCE_HOSTS</code> to the hosts that <code>source.git</code> may fetch from.</li>
+<li>Do not set a source token or log in to a registry in that job.</li>
+</ol>
+
+<h2 id="image">What is in the image</h2>
+<ul>
+<li>It runs as user 65532, not root, unless <code>image.run_as</code> says otherwise.</li>
+<li>It holds your application, the packages you list, and what those packages need. Some of them, such as <code>bash</code>, bring a shell; the Go sample’s image has none.</li>
+<li>Every build writes an SPDX SBOM for each architecture.</li>
+</ul>
+
+<h2 id="reproducible">Builds are not reproducible yet</h2>
+<p>Two builds of the same source give images with different digests. Each build signs its packages with a new key, and the signature size ends up in the image. Keeping one long-lived key on build machines would be the greater risk. <a href="{{repo "docs/adr/0003-dead-field-disposition.md"}}">ADR-0003</a> has the measurement.</p>
+
+<h2 id="report">Known risks, and reporting a new one</h2>
+<p>The <a href="{{repo "docs/security/threat-model.md"}}">threat model</a> lists every known risk, including the open ones. Please report vulnerabilities privately, as <a href="{{repo "SECURITY.md"}}">SECURITY.md</a> describes.</p>

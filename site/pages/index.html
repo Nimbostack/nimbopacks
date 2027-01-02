@@ -1,0 +1,83 @@
+<section class="hero">
+<div>
+<div class="rule"></div>
+<h1>Container images with a packing slip.</h1>
+<p>Nimbopacks turns source code into a minimal container image, without a Dockerfile. Every build lists what went into the image, and the same tool scans it for known vulnerabilities.</p>
+<p class="actions"><a class="button main" href="quick-start.html">Build your first image</a> <a class="button" href="examples.html">See the examples</a></p>
+<ul class="proof"><li>SBOM per build</li><li>Non-root by default</li><li>Apache-2.0</li></ul>
+</div>
+<div>
+<div class="artifact">
+<div class="a-head"><span class="a-status">Built</span><span class="a-tag">linux/amd64</span></div>
+<div class="a-body">
+<p class="a-ref"><b>go-rest-sample:0.0.1</b></p>
+<p class="a-digest">sha256:<b>dbc9917644bda07d…</b>8bda024d</p>
+<dl>
+<div><dt>go-rest-sample</dt><dd>0.0.1-r0</dd></div>
+<div><dt>ca-certificates-bundle</dt><dd>20261118-r0</dd></div>
+<div><dt>wolfi-baselayout</dt><dd>20230201-r31</dd></div>
+<div class="ok"><dt><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>Runs as</dt><dd>user 65532</dd></div>
+<div class="ok"><dt><svg class="tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>CVE scan</dt><dd>none found</dd></div>
+</dl>
+</div>
+<div class="a-foot"><span>3 packages</span><span>2.7 MB</span></div>
+</div>
+<p class="caption">A real build of <a href="{{repo "samples/go/rest"}}">samples/go/rest</a> on 2 January 2027. Those three are every package in the image.</p>
+</div>
+</section>
+
+<section class="band"><div class="stack">
+<div class="split">
+<div class="stack">
+<h2>One file decides the build</h2>
+<p>Describe your application in <code>nimpack.yaml</code>, or let <code>nimbopacks init --detect</code> write it from your project. Builds read only this file, so what you review is what gets built.</p>
+<p>Nimbopacks then compiles your code in a sandbox with <a href="https://github.com/chainguard-dev/melange">melange</a> and assembles the image with <a href="https://github.com/chainguard-dev/apko">apko</a>, from <a href="https://github.com/wolfi-dev">Wolfi</a> packages.</p>
+<p><a href="configuration.html">Every key in nimpack.yaml</a></p>
+</div>
+{{file "site/examples/nimpack/small.yaml"}}
+</div>
+{{diagram "how-it-works" "Your source code or a template gives nimpack.yaml. nimbopacks build reads it: a language pack plans the build, melange compiles in a sandbox, and apko assembles the image, both using Wolfi packages. apko writes the OCI image and an SBOM, and grype scans both for known vulnerabilities."}}
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>Six stacks, measured</h2>
+<p>We built one sample of each kind and scanned it with <code>update --check</code>, which fails on high and critical findings. Most samples fail it. Small images have fewer packages to go wrong, but they are not free of vulnerabilities.</p>
+<div class="table"><table>
+<thead>
+<tr><th rowspan="2">Sample</th><th rowspan="2" class="num">Image archive</th><th rowspan="2" class="num">Packages</th><th colspan="2" class="num">With high or critical CVEs</th><th rowspan="2">Default check</th></tr>
+<tr><th class="num">System</th><th class="num">Application</th></tr>
+</thead>
+<tbody>
+<tr><th><a href="{{repo "samples/go/rest"}}">Go, standard library</a></th><td class="num">2.7 MB</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td><span class="pass">Passes</span></td></tr>
+<tr><th><a href="{{repo "samples/web/static"}}">Static site, nginx</a></th><td class="num">8.5 MB</td><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/python/fastapi"}}">Python, FastAPI</a></th><td class="num">39.1 MB</td><td class="num">36</td><td class="num">5</td><td class="num">1</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/node/express"}}">Node.js, Express</a></th><td class="num">50.0 MB</td><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">74.3 MB</td><td class="num">30</td><td class="num">6</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">99.2 MB</td><td class="num">51</td><td class="num">3</td><td class="num">12</td><td><span class="fail">Fails</span></td></tr>
+</tbody></table></div>
+<p>The system findings that recur in five of the six are in glibc, the C library, and the scan listed no fixed version for them. The Java ones are mostly in the older Spring and Tomcat versions the sample pins. <a href="scanning.html#fix">What to do about a finding</a></p>
+<p class="caption">x86_64, 2 January 2027. Packages and vulnerability data change daily, so your numbers will differ. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>It fits the pipeline you have</h2>
+<p>One step needs the build sandbox. Assembling, scanning and pushing run with normal rights, and nothing is pushed if the scan fails.</p>
+<div class="ways">
+<div><h3>GitHub Actions</h3><p>Runs on hosted Ubuntu runners. Findings show up in the Security tab.</p><p><a href="ci.html#github-actions">Workflow for GitHub Actions</a></p></div>
+<div><h3>GitLab CI/CD</h3><p>Three jobs: build, scan, push. Only the first needs a privileged runner.</p><p><a href="ci.html#gitlab">Pipeline for GitLab</a></p></div>
+<div><h3>Tekton</h3><p>One Task. Only its push step can read the registry login.</p><p><a href="ci.html#tekton">Task for Tekton</a></p></div>
+</div>
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>Check these before you choose it</h2>
+<dl class="limits">
+<div><dt>It is not at 1.0</dt><dd>The configuration can still change between minor versions.</dd></div>
+<div><dt>Builds are not reproducible yet</dt><dd>Two builds of the same source have different digests. <a href="security.html#reproducible">Why</a></dd></div>
+<div><dt>The sandbox needs Linux</dt><dd>On macOS, builds run in Docker, which isolates them less.</dd></div>
+<div><dt>Build commands can use the network</dt><dd>They have to download dependencies. <a href="security.html#limits">What that means for untrusted code</a></dd></div>
+<div><dt>Six stacks, one package source</dt><dd>.NET, Go, Java, Node.js, Python and static sites, all from Wolfi. Others need a <a href="{{repo "CONTRIBUTING.md"}}">new language pack</a>.</dd></div>
+<div><dt>A clean scan has limits</dt><dd>Code without package information cannot be checked. <a href="scanning.html#clean">What a clean result means</a></dd></div>
+</dl>
+<p class="actions"><a class="button main" href="quick-start.html">Build your first image</a> <a class="button" href="{{.RepoURL}}">View the source</a></p>
+</div></section>
