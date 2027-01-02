@@ -43,16 +43,6 @@ func TestEnvironments(t *testing.T) {
 			t.Errorf("%s: has grype settings = %v", name, hasDB)
 		}
 	}
-
-	push := names(Push("EXTRA=1"))
-	for _, n := range []string{"AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "PATH", "EXTRA"} {
-		if !slices.Contains(push, n) {
-			t.Errorf("Push lacks %s, which a registry credential helper may need", n)
-		}
-	}
-	if slices.Contains(push, "NIMBOPACKS_SOURCE_TOKEN") {
-		t.Error("Push passes the source token")
-	}
 }
 
 // The caller's value must win over an inherited one.

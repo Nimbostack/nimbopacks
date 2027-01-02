@@ -23,6 +23,7 @@ that uses the existing extension points.
 | [0005](0005-pinned-threshold-failon-validation.md) | Count pinned packages toward the `update --check` threshold, and validate `--fail-on` | **Accepted** 2026-10-23, decision 1 amended 2026-10-26 |
 | [0006](0006-upstream-source-and-multi-arch.md) | Build from a pinned upstream git commit, and build one image for several architectures | Accepted 2027-01-02 |
 | [0007](0007-scan-the-built-image.md) | Scan the built image as well as its SBOM | Accepted 2027-01-02 |
+| [0008](0008-push-the-built-archive.md) | Push the archive that was built and scanned | Accepted 2027-01-02 |
 
 Numbers 0001 and 0002 are reserved: 0001 for the `backend.Backend` abstraction baseline
 and 0002 for the `schema_version` and compatibility policy. Both are referenced by the

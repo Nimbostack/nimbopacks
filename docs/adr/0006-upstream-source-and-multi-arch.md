@@ -268,6 +268,8 @@ manifests (SP2), and one `sbom-<arch>.spdx.json` per arch. All the SBOMs are ret
 imports the tarball as `<tag>-amd64` and `<tag>-arm64`. Those are OCI platform names,
 not APK names.
 
+> B6 is replaced by [ADR-0008](0008-push-the-built-archive.md): a push sends the tarball itself.
+
 **B6. The tarball is always built, and a push must reproduce its digest.** `apko build`
 always runs, so every build leaves the tarball and SBOMs that `update` scans. With
 `--push`, the backend then runs `apko publish` with the same config, packages and archs.

@@ -3,9 +3,8 @@ package wolfi
 import (
 	"archive/tar"
 	"context"
-	"crypto/sha256"
+	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -125,26 +124,18 @@ type toolCall struct {
 const fakeIndex = `{"schemaVersion":2}`
 
 // fakeTools replaces melange and apko. Its apko writes the tarball and SBOMs a
-// real one would, and publish reports pushed ("" = the matching digest).
-func fakeTools(t *testing.T, pushed string) *[]toolCall {
+// real one would.
+func fakeTools(t *testing.T) *[]toolCall {
 	t.Helper()
 	orig := runTool
 	t.Cleanup(func() { runTool = orig })
 	calls := &[]toolCall{}
-	runTool = func(_ context.Context, env []string, stdout io.Writer, name string, args ...string) error {
+	runTool = func(_ context.Context, env []string, _ io.Writer, name string, args ...string) error {
 		*calls = append(*calls, toolCall{env, append([]string{name}, args...)})
 		if name != "apko" {
 			return nil
 		}
 		flag := func(name string) string { return args[slices.Index(args, name)+1] }
-		if args[0] == "publish" {
-			digest := pushed
-			if digest == "" {
-				digest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(fakeIndex)))
-			}
-			fmt.Fprintln(stdout, args[2]+"@"+digest)
-			return nil
-		}
 		f, err := os.Create(args[3])
 		if err != nil {
 			return err
@@ -180,7 +171,7 @@ func assemble(t *testing.T, opts backend.ImageOpts, archs ...string) (*backend.I
 func TestBuildPackage_OneRunPerArch(t *testing.T) {
 	stubLookPath(t, "bwrap")
 	setHost(t, "darwin", "arm64", nil) // no emulation check
-	calls := fakeTools(t, "")
+	calls := fakeTools(t)
 	work := t.TempDir()
 	res, err := (&Backend{}).BuildPackage(t.Context(), &types.BuildPlan{}, backend.BuildOpts{
 		WorkDir: work, SourceDir: t.TempDir(), Archs: []string{"x86_64", "aarch64"},
@@ -208,7 +199,7 @@ func TestBuildPackage_OneRunPerArch(t *testing.T) {
 func TestBuildPackage_Archs(t *testing.T) {
 	stubLookPath(t, "bwrap")
 	setHost(t, "darwin", "arm64", nil)
-	fakeTools(t, "")
+	fakeTools(t)
 	res, err := (&Backend{}).BuildPackage(t.Context(), &types.BuildPlan{}, backend.BuildOpts{WorkDir: t.TempDir(), SourceDir: t.TempDir(), Platform: "x86_64"})
 	if err != nil || !slices.Equal(res.Archs, []string{"x86_64"}) {
 		t.Errorf("the deprecated Platform must still work: %+v, %v", res, err)
@@ -219,7 +210,7 @@ func TestBuildPackage_Archs(t *testing.T) {
 }
 
 func TestAssembleImage(t *testing.T) {
-	calls := fakeTools(t, "")
+	calls := fakeTools(t)
 	res, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1"}, "x86_64", "aarch64")
 	if err != nil {
 		t.Fatal(err)
@@ -242,37 +233,34 @@ func TestAssembleImage(t *testing.T) {
 }
 
 func TestAssembleImage_Push(t *testing.T) {
-	calls := fakeTools(t, "")
+	orig := pushArchive
+	t.Cleanup(func() { pushArchive = orig })
+	var pushed []string
+	pushArchive = func(_ context.Context, path, tag, digest string, _ *tls.Config) (string, error) {
+		pushed = append(pushed, path, tag, digest)
+		return "", nil
+	}
+
+	calls := fakeTools(t)
 	res, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(*calls) != 2 || (*calls)[1].args[1] != "publish" {
-		t.Fatalf("calls = %v", *calls)
+	if len(*calls) != 1 {
+		t.Errorf("the image must be assembled once, got %v", *calls)
 	}
-	if !strings.HasPrefix(res.Digest, "sha256:") {
-		t.Errorf("Digest = %q", res.Digest)
+	if want := []string{res.TarballPath, "r.example/app:1", res.Digest}; !slices.Equal(pushed, want) {
+		t.Errorf("pushed %v, want %v", pushed, want)
 	}
 
-	other := "sha256:" + strings.Repeat("0", 64)
-	fakeTools(t, other)
-	if _, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64"); err == nil || !strings.Contains(err.Error(), other) {
-		t.Errorf("a different pushed digest must fail the build, got %v", err)
+	pushArchive = func(context.Context, string, string, string, *tls.Config) (string, error) {
+		return "", errors.New("denied")
+	}
+	if _, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64"); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Errorf("a failed push must fail the build, got %v", err)
 	}
 	if _, err := assemble(t, backend.ImageOpts{Push: true}, "x86_64"); err == nil {
 		t.Error("a push without a tag must fail")
-	}
-}
-
-func TestPublishedDigest(t *testing.T) {
-	good := "sha256:" + strings.Repeat("a", 64)
-	if got, err := publishedDigest("r.example/app@" + good + "\n"); err != nil || got != good {
-		t.Errorf("got %q, %v", got, err)
-	}
-	for _, bad := range []string{"", "r.example/app:1", "a@" + good + "\nb@" + good} {
-		if _, err := publishedDigest(bad); err == nil {
-			t.Errorf("%q: want an error", bad)
-		}
 	}
 }
 

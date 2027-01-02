@@ -153,6 +153,21 @@ nimbopacks build --tag ghcr.io/myorg/myapp:v1.2.3 --push
 nimbopacks build --tag registry.internal/myapp:v1.0.0 --push --ca-cert /path/to/ca.pem
 ```
 
+To scan the image before it leaves your machine or pipeline, build it, scan it, then push the same file (after
+v0.3.0):
+
+```bash
+nimbopacks build -o ../my-app-image
+nimbopacks update --check --image ../my-app-image/image.tar --sbom ../my-app-image/sbom-x86_64.spdx.json
+nimbopacks push --image ../my-app-image/image.tar --tag ghcr.io/myorg/myapp:v1.2.3
+```
+
+On an arm64 machine the SBOM is `sbom-aarch64.spdx.json`; the build prints its name.
+
+`push` assembles nothing, so the registry gets exactly the image you scanned. It checks the file first and sends
+nothing if it is damaged. If the file passes through storage others can write to, add `--digest` with the digest
+that `build` printed, and any other image is refused. See [ADR-0008](docs/adr/0008-push-the-built-archive.md).
+
 `--push` always needs `--tag`, so a `nimpack.yaml` can never choose where your image goes. Without `--tag`, a
 local build is tagged `<project-name>:latest`.
 
@@ -397,6 +412,7 @@ cosign verify ghcr.io/nimbostack/nimbopacks:latest \
 | `nimbopacks detect --generate` | Detect and write `nimpack.yaml` |
 | `nimbopacks build` | Build OCI image from `nimpack.yaml` |
 | `nimbopacks build --tag <ref> --push` | Build and push to a registry |
+| `nimbopacks push --image <file> --tag <ref>` | Push an image built earlier, unchanged |
 | `nimbopacks build --arch <list>` | Build for `x86_64`, `aarch64` or both |
 | `nimbopacks update` | Scan for CVEs, print remediation (non-blocking) |
 | `nimbopacks update --check` | Scan for CVEs, exit 1 if found at threshold |
