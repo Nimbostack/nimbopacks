@@ -218,3 +218,22 @@ func TestWithoutOutput_LeavesOutEarlierBuilds(t *testing.T) {
 		t.Error("the copy has another source digest than the project")
 	}
 }
+
+// The build cache is inside the project when the project is the home directory.
+func TestWithoutOutput_WorkDirInsideSource(t *testing.T) {
+	dir := sourceTree(t)
+	write(t, filepath.Join(dir, "output", "image.tar"), "image")
+	write(t, filepath.Join(dir, "output", "sbom-x86_64.spdx.json"), "{}")
+	work := filepath.Join(dir, "cache")
+	write(t, filepath.Join(work, "kept.txt"), "")
+	got, _, err := WithoutOutput(dir, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(got, "cache", "kept.txt")); err != nil {
+		t.Error(err)
+	}
+	if nested, err := filepath.Glob(filepath.Join(got, "cache", "source-*")); err != nil || len(nested) != 0 {
+		t.Errorf("the copy contains itself: %q, %v", nested, err)
+	}
+}

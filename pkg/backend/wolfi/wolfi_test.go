@@ -174,7 +174,7 @@ func TestAssembleImage_FailureLeavesNoImage(t *testing.T) {
 	t.Cleanup(func() { runTool = old })
 	out := t.TempDir()
 	tarball := filepath.Join(out, "image.tar")
-	for _, name := range []string{"image.tar", "sbom-x86_64.spdx.json", "sbom-aarch64.spdx.json", "notes.txt"} {
+	for _, name := range []string{"image.tar", "sbom-x86_64.spdx.json", "sbom-aarch64.spdx.json", "sbom-index.spdx.json", "sbom-customer.spdx.json"} {
 		if err := os.WriteFile(filepath.Join(out, name), []byte("earlier"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -191,8 +191,8 @@ func TestAssembleImage_FailureLeavesNoImage(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if left, err := filepath.Glob(filepath.Join(out, "*")); err != nil || !slices.Equal(left, []string{filepath.Join(out, "notes.txt")}) {
-		t.Errorf("left %q, %v; want only notes.txt", left, err)
+	if left, err := filepath.Glob(filepath.Join(out, "*")); err != nil || !slices.Equal(left, []string{filepath.Join(out, "sbom-customer.spdx.json")}) {
+		t.Errorf("left %q, %v; want only the user's file", left, err)
 	}
 }
 

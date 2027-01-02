@@ -97,11 +97,21 @@ func copySource(from *os.Root, dir, tree string) error {
 		return err
 	}
 	defer to.Close()
+	self, err := to.Stat(".")
+	if err != nil {
+		return err
+	}
 	_, err = walkSource(from, dir, func(name string, d fs.DirEntry) error {
 		switch d.Type() {
 		case fs.ModeDir:
 			if name == "." {
 				return nil
+			}
+			// The copy is inside the source when the build cache is.
+			if info, err := d.Info(); err != nil {
+				return err
+			} else if os.SameFile(info, self) {
+				return fs.SkipDir
 			}
 			return to.Mkdir(name, 0o700)
 		case fs.ModeSymlink:
