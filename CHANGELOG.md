@@ -3,6 +3,16 @@
 Notable changes, newest first. This project follows [semantic versioning](https://semver.org/);
 while the major version is 0, a change to the configuration surface is a minor bump.
 
+## Unreleased
+
+- **`LICENSE` is now the official Apache License 2.0 text.** The earlier file was meant to be that license, but
+  several clauses were worded differently and the appendix was incomplete.
+- **Sample apps use dependency versions with security fixes:** gRPC for Go 1.86, NestJS 11, Next.js 15 with
+  React 19, Django 5.2 and Vite 6.
+- **Sample READMEs load the image before running it** and use the name it is loaded under.
+- **The docs and `build --help` no longer say builds are reproducible.** Two builds of the same source give the
+  same application but different image digests. Nothing about the build changed. (ADR-0003)
+
 ## 0.3.0 — 2027-01-02
 
 ### Upgrading from 0.2

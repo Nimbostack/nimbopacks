@@ -227,11 +227,10 @@ Secondary findings worth recording but not blocking the schema freeze:
   layer tarball; the per-build public key under `/etc/apk/keys/` perturbs it
  independently. **Resolved 2026-10-23:** the flag is now `false`, and
   the ephemeral key is kept on purpose — long-lived signing material on a build
-  host is a worse exposure than an unstable digest. Two items follow from that and
-  are **not** yet done: the normative text must define the guarantee as
-  content-equivalence rather than byte-equivalence, and `CLAUDE.md:7` /
-  `README.md:10` still advertise "reproducible" with no qualifier, which now
-  contradicts the code.
+  host is a worse exposure than an unstable digest. One item follows from that and
+  is **not** yet done: the normative text must define the guarantee as
+  content-equivalence rather than byte-equivalence. The unqualified "reproducible"
+  claims in the docs and the CLI help were removed by 2027-01-02.
 - Nothing passes `--source-date-epoch` to melange or apko; both inherit
   `SOURCE_DATE_EPOCH` from the ambient environment. So the digest is a function
   of (source, nimpack.yaml, toolchain versions, **ambient env**). The spec must
