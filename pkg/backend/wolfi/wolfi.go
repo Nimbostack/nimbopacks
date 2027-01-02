@@ -259,20 +259,21 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 		common = append(common, "--keyring-append", key)
 	}
 
-	// The output directory may hold an earlier build's SBOMs. Remove the ones
-	// this build must produce, so a stale file cannot be scanned in their place.
+	// Start without an earlier build's files, so a stale SBOM cannot be scanned
+	// for this image, and a failed build leaves nothing for the next one to take
+	// for source (stage.WithoutOutput).
+	if err := removeOutputs(outputDir); err != nil {
+		return nil, fmt.Errorf("removing an earlier build: %w", err)
+	}
 	sboms := make([]backend.ArchSBOM, 0, len(buildResult.Archs))
 	for _, arch := range buildResult.Archs {
 		path := filepath.Join(outputDir, "sbom-"+arch+".spdx.json")
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("removing old SBOM: %w", err)
-		}
 		sboms = append(sboms, backend.ArchSBOM{Arch: arch, Path: path})
 	}
 
 	args := append([]string{"build", apkoPath, tag, tarball, "--sbom-path", outputDir}, common...)
 	if err := runTool(ctx, toolenv.Build(caEnv...), os.Stdout, "apko", args...); err != nil {
-		return nil, fmt.Errorf("apko build: %w", err)
+		return nil, errors.Join(fmt.Errorf("apko build: %w", err), removeOutputs(outputDir))
 	}
 	for _, s := range sboms {
 		if _, err := os.Stat(s.Path); err != nil {
@@ -327,6 +328,22 @@ func (b *Backend) CheckUpdates(_ context.Context, packages []string, _ *types.Up
 }
 
 // --- Helpers ---
+
+// removeOutputs removes the image and SBOMs that apko writes to outputDir, for
+// every architecture. Other files there are not ours.
+func removeOutputs(outputDir string) error {
+	names := []string{"image.tar", "sbom-index.spdx.json"}
+	for _, arch := range types.Archs {
+		names = append(names, "sbom-"+arch+".spdx.json")
+	}
+	var errs []error
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(outputDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
 
 // pushArchive is push.Archive; tests replace it.
 var pushArchive = push.Archive

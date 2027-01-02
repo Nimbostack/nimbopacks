@@ -15,6 +15,11 @@ while the major version is 0, a change to the configuration surface is a minor b
   set `CGO_ENABLED: "0"`, but it was ignored and cgo was on. **If your Go application needs cgo** (for example
   `mattn/go-sqlite3`), set `CGO_ENABLED: "1"`, or it can build and then fail when it runs.
   `-ldflags` inside `GOFLAGS` still has no effect; use `build.command` for that.
+- **Fixed: a build no longer packs an earlier image into the new one.** With `-o output` inside the project, the
+  second build copied `output/image.tar` and its SBOM into the image. Images, SBOMs and stages that nimbopacks
+  wrote are now left out of the source, in any directory, and the build lists them. Your own files next to them
+  are kept. A build that fails while it assembles the image now removes the earlier image from its output
+  directory.
 - **`LICENSE` is now the official Apache License 2.0 text.** The earlier file was meant to be that license, but
   several clauses were worded differently and the appendix was incomplete.
 - **Sample apps use dependency versions with security fixes:** gRPC for Go 1.86, NestJS 11, Next.js 15 with
