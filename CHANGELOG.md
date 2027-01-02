@@ -31,6 +31,7 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **Fixed templates:** `dotnet-webapi` and `dotnet-minimal-api` did not install the .NET SDK and could not build, and
   `node-nextjs` images stopped with "Cannot find module '/app/server.js'". `node-express`, `node-fastify` and
   `node-hono` also build TypeScript. No Node template needs a lockfile.
+- **Fixed: the image always installs the package that was just built,** by exact version and from the local repository.
 
 ## 0.3.0 — 2027-01-02
 

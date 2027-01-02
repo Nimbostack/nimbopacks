@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -176,6 +177,30 @@ func (b *Backend) BuildPackage(ctx context.Context, plan *types.BuildPlan, opts 
 	}, nil
 }
 
+// useBuiltPackage points contents at the packages in dir and makes the image
+// install exactly the package that was just built. apko enforces the version and
+// prefers the tagged repository, which it does not use for unrelated packages.
+func useBuiltPackage(contents types.ApkoContents, pkg types.MelangePackage, dir string) types.ApkoContents {
+	repo, tag := "@local "+dir, "@local"
+	if strings.ContainsFunc(dir, unicode.IsSpace) {
+		// apko splits a tagged repository line at whitespace.
+		repo, tag = dir, ""
+	}
+	contents.Repositories = slices.Clone(contents.Repositories)
+	for i, r := range contents.Repositories {
+		if r == "/home/build/packages" {
+			contents.Repositories[i] = repo
+		}
+	}
+	contents.Packages = slices.Clone(contents.Packages)
+	for i, name := range contents.Packages {
+		if name == pkg.Name {
+			contents.Packages[i] = fmt.Sprintf("%s=%s-r%d%s", name, pkg.Version, pkg.Epoch, tag)
+		}
+	}
+	return contents
+}
+
 func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buildResult *backend.BuildResult, opts backend.ImageOpts) (*backend.ImageResult, error) {
 	if len(buildResult.Archs) == 0 {
 		return nil, errors.New("the package build reported no architecture")
@@ -185,13 +210,8 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 	}
 	workDir := filepath.Dir(buildResult.PackagesDir)
 
-	// Patch the local repo path.
 	apkoCfg := plan.Apko
-	for i, repo := range apkoCfg.Contents.Repositories {
-		if repo == "/home/build/packages" {
-			apkoCfg.Contents.Repositories[i] = buildResult.PackagesDir
-		}
-	}
+	apkoCfg.Contents = useBuiltPackage(apkoCfg.Contents, plan.Melange.Package, buildResult.PackagesDir)
 
 	// Write apko.yaml.
 	apkoPath := filepath.Join(workDir, "apko.yaml")
