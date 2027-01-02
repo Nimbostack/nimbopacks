@@ -39,6 +39,8 @@ scan:
 push:
   extends: .nimbopacks
   stage: push
+  # Leave out the scan report: the stage is tied to its source files.
+  dependencies: [build]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:

@@ -7,7 +7,7 @@ source:
     url: https://github.com/hyperledger/fabric
     commit: 1a81040fedf764d63b75361fb1858e730e17074a # required; decides what is built
     ref: v2.5.10 # optional; the build fails if the tag has moved
-  overlay: overlay/ # optional; local files copied on top
+  # overlay: overlay/ # optional; an existing directory copied on top
 build:
   pack: golang
   options:

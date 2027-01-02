@@ -44,7 +44,7 @@ Suggested template: go
   ✓ Tag:   my-app:dev
   ✓ SBOM:  output/sbom-x86_64.spdx.json
   ✓ Digest: sha256:8e446d8bea72845a1eb9cafa362b1e4a1a220bdf13296ff785832b3f2488cdad`}}
-<p>No project at hand? Clone the repository and build a sample: <code>cd samples/go/rest &amp;&amp; nimbopacks build -o output</code>.</p>
+<p>No project at hand? Clone the repository and build a sample: <code>cd samples/go/rest &amp;&amp; nimbopacks build --tag my-app:dev -o output</code>.</p>
 
 <h2 id="run">Run it</h2>
 <p>The build writes an archive, so load it into Docker first. Loading adds the architecture to the tag: <code>my-app:dev-amd64</code>, or <code>my-app:dev-arm64</code> on an arm64 machine.</p>

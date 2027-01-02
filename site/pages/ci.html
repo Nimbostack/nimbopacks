@@ -10,11 +10,14 @@
 <li><strong>On a virtual machine,</strong> such as a GitHub-hosted runner, install bubblewrap. On Ubuntu 24.04, also change one kernel setting. Those two need <code>sudo</code>; the build does not.</li>
 <li><strong>In a container,</strong> as in GitLab and Tekton, that step has to be privileged, whichever image it runs in: the container itself may not create the sandbox otherwise. Assembling, scanning and pushing need no such rights.</li>
 </ul>
+<p>Projects that use <code>source.git</code> fetch the source again when they assemble and push, in the same kind of sandbox. Run their whole pipeline on a virtual machine, as the GitHub Actions example does. The GitLab and Tekton examples are for source in your own repository.</p>
 <p class="note stop"><strong>A privileged container can take over its host.</strong> Run it only on machines that are thrown away after the job, or that build nothing but code you trust.</p>
 
 <h2 id="same-image">From scan to push</h2>
 <p><code>--push</code> assembles the image from the stage directory at push time. Your application’s package is the same file that was scanned. Wolfi packages resolve to their newest version at that moment, so the pushed image has its own digest and can contain a newer system package than the scanned one.</p>
 <p>Run the two steps back to back, and scan on a schedule to catch vulnerabilities published after the release.</p>
+
+<p>A stage is tied to the source files it was built from. Keep reports and other generated files out of the project directory until the push is done, or nimbopacks rejects the stage.</p>
 
 <h2 id="github-actions">GitHub Actions</h2>
 <p>Scan results also appear in the repository’s Security tab. For a private repository, that upload needs GitHub Code Security; without it, remove the <code>upload-sarif</code> step.</p>

@@ -1,12 +1,12 @@
 <p class="lead">A <code>nimpack.yaml</code> can come from someone you do not trust, such as the author of a pull request. Nimbopacks treats it as untrusted input. This page defines the security boundary: what it enforces, and what stays your responsibility.</p>
 
-{{diagram "trust" "Three things come with an untrusted repository. nimpack.yaml is validated and its paths stay in the project, so it cannot choose where the image is pushed. Source code is built in a sandbox, so it cannot read your secrets or home directory. .grype.yaml is read for triage settings only, so it cannot write other files."}}
+{{diagram "trust" "Three things come with an untrusted repository. nimpack.yaml is validated and its paths stay in the project, so it cannot choose where the image is pushed. Source code is built in a sandbox, so it cannot read your home directory or the keys and tokens in it. .grype.yaml is read for triage settings only, so it cannot write other files."}}
 
 <h2 id="protects">What nimbopacks enforces</h2>
 <div class="table"><table>
 <thead><tr><th>Yours</th><th>How</th></tr></thead>
 <tbody>
-<tr><th>Your home directory and environment</th><td>Build commands run in a bubblewrap sandbox without them. melange, apko and grype get only the environment variables they need.</td></tr>
+<tr><th>Your home directory and environment</th><td>Build commands run in a bubblewrap sandbox without them. melange, apko and grype get only the environment variables they need. Proxy URLs are among them, including any password they contain.</td></tr>
 <tr><th>Where images are pushed</th><td>Only <code>--tag</code> decides. <code>--push</code> without <code>--tag</code> is refused, so a configuration file cannot send an image anywhere.</td></tr>
 <tr><th>Files outside the project</th><td>CA certificates, overlays and scan policies named in <code>nimpack.yaml</code> must be inside the project, symbolic links included.</td></tr>
 <tr><th>Private keys</th><td>A CA file may hold certificates only. Anything else stops the build, so a key cannot end up in an image by mistake.</td></tr>
@@ -28,6 +28,7 @@
 <li>Use a fresh, isolated runner that is deleted afterwards.</li>
 <li>Set <code>NIMBOPACKS_SOURCE_HOSTS</code> to the hosts that <code>source.git</code> may fetch from.</li>
 <li>Do not set a source token or log in to a registry in that job.</li>
+<li>If the job needs a proxy, use one without a password: build commands can read its URL.</li>
 </ol>
 
 <h2 id="image">What is in the image</h2>

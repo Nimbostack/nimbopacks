@@ -52,5 +52,7 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
         run: |
+          # The stage is tied to its source files, so remove the report first.
+          rm -f results.sarif
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           nimbopacks build --stage image --from stage --tag "$IMAGE" --push

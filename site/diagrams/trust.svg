@@ -1273,15 +1273,15 @@ opened. The complete license is preserved in
           <text x="106" y="415.5" class="t-muted" font-size="11" text-anchor="start" data-card-width="142">Only from --tag</text>
         </g>
 
-        <g id="node-sec" data-node-id="sec" data-node-label="Your secrets" tabindex="0" role="button" aria-label="Focus Your secrets, And home directory, Out of reach" aria-pressed="false" data-node-kind="security" data-node-sublabel="And home directory" data-node-context="Out of reach" data-node-card=""><title>Your secrets · And home directory · Out of reach</title>
+        <g id="node-sec" data-node-id="sec" data-node-label="Home directory" tabindex="0" role="button" aria-label="Focus Home directory, Keys, tokens, files, Out of reach" aria-pressed="false" data-node-kind="security" data-node-sublabel="Keys, tokens, files" data-node-context="Out of reach" data-node-card=""><title>Home directory · Keys, tokens, files · Out of reach</title>
           
           <rect x="294" y="367" width="204" height="72" rx="10" class="c-mask"/>
           <rect x="294" y="367" width="204" height="72" rx="10" class="c-security" data-animate="node" style="--step: 7; --flow-node-name: archify-relay-node-7;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="key" class="semantic-sigil s-security" transform="translate(309.6666666666667 391.6666666666667) scale(1.4166666666666667)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M7.1 7.4a3.9 3.9 0 1 1 2.1 2.1l-1.6 1.6H5.5v2.1L4.3 14.4H1.6v-2.7Z"/><circle cx="11.1" cy="4.8" r=".9" class="sigil-fill"/>
           </g>
-          <text data-node-label="" x="346" y="398.5" class="t-primary" font-size="13.5" font-weight="600" text-anchor="start" data-card-width="142">Your secrets</text>
-          <text x="346" y="415.5" class="t-muted" font-size="11" text-anchor="start" data-card-width="142">And home directory</text>
+          <text data-node-label="" x="346" y="398.5" class="t-primary" font-size="13.5" font-weight="600" text-anchor="start" data-card-width="142">Home directory</text>
+          <text x="346" y="415.5" class="t-muted" font-size="11" text-anchor="start" data-card-width="142">Keys, tokens, files</text>
         </g>
 
         <g id="node-fil" data-node-id="fil" data-node-label="Other files" tabindex="0" role="button" aria-label="Focus Other files, Outside the project, Out of reach" aria-pressed="false" data-node-kind="security" data-node-sublabel="Outside the project" data-node-context="Out of reach" data-node-card=""><title>Other files · Outside the project · Out of reach</title>
