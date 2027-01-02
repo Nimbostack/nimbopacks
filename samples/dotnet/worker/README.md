@@ -8,14 +8,17 @@ runtime).
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/dotnet-worker-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm --name worker-sample dotnet-worker-sample
+docker load -i /tmp/dotnet-worker-sample/image.tar
+docker run --rm --name worker-sample dotnet-worker-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

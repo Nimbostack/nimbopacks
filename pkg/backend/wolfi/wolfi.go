@@ -393,7 +393,7 @@ var runTool = func(ctx context.Context, env []string, stdout io.Writer, name str
 }
 
 // writeEnvFile writes env vars as KEY=VALUE lines for melange's --env-file.
-// Keys are sorted so the output is deterministic (reproducible builds).
+// Keys are sorted so the output is deterministic.
 func writeEnvFile(path string, env map[string]string) error {
 	keys := make([]string, 0, len(env))
 	for k := range env {

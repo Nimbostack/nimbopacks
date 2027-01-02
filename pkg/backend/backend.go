@@ -5,7 +5,7 @@
 //
 // # Available backends
 //
-//   - wolfi: melange + apko (full reproducibility, SBOM, atomic CVE patching)
+//   - wolfi: melange + apko (SBOM, rebuilds pick up CVE fixes; not byte-for-byte reproducible)
 package backend
 
 import (

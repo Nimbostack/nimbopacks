@@ -364,7 +364,7 @@ func buildCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "build [source-dir]",
 		Short: "Build an OCI image from nimpack.yaml",
-		Long: `Builds a minimal, reproducible OCI image.
+		Long: `Builds a minimal OCI image.
 
 Requires a nimpack.yaml in the source directory.
 Use 'nimbopacks init' to create one.

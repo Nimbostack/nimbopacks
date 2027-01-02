@@ -15,14 +15,17 @@ fat jar. With `<finalName>app</finalName>` in `pom.xml`, that jar is
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/java-webflux-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 java-webflux-sample
+docker load -i /tmp/java-webflux-sample/image.tar
+docker run --rm -p 8080:8080 java-webflux-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

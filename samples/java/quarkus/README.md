@@ -23,14 +23,17 @@ one: `["-jar", "/app/app-runner.jar"]`.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/java-quarkus-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 java-quarkus-sample
+docker load -i /tmp/java-quarkus-sample/image.tar
+docker run --rm -p 8080:8080 java-quarkus-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

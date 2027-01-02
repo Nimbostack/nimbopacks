@@ -7,13 +7,21 @@ while the major version is 0, a change to the configuration surface is a minor b
 
 - **New: `nimbopacks push --image <image.tar> --tag <ref>`** pushes an image that was already built, so what you
   scanned is what you push. Before, a separate push step assembled the image again and could get newer packages.
-  `build --push` now sends the archive it built too, and a failed push leaves the tag where it was. (ADR-0008)
+  `build --push` now sends the archive it built too, and a failed push leaves the tag where it was. Add
+  `--digest` to refuse any other image than the one you built. (ADR-0008)
 - **Security: a registry login is never sent over plain HTTP to another machine.** Before, `--push` to a private
   address could fall back to HTTP. A registry that needs a login now needs HTTPS.
 - **Changed: `CGO_ENABLED` and `GOFLAGS` under `build.options` now work for Go.** The Go templates have always
   set `CGO_ENABLED: "0"`, but it was ignored and cgo was on. **If your Go application needs cgo** (for example
   `mattn/go-sqlite3`), set `CGO_ENABLED: "1"`, or it can build and then fail when it runs.
   `-ldflags` inside `GOFLAGS` still has no effect; use `build.command` for that.
+- **`LICENSE` is now the official Apache License 2.0 text.** The earlier file was meant to be that license, but
+  several clauses were worded differently and the appendix was incomplete.
+- **Sample apps use dependency versions with security fixes:** gRPC for Go 1.86, NestJS 11, Next.js 15 with
+  React 19, Django 5.2 and Vite 6.
+- **Sample READMEs load the image before running it** and use the name it is loaded under.
+- **The docs and `build --help` no longer say builds are reproducible.** Two builds of the same source give the
+  same application but different image digests. Nothing about the build changed. (ADR-0003)
 
 ## 0.3.0 — 2027-01-02
 
