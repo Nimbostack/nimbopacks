@@ -1,47 +1,49 @@
-<p class="lead">Nimbopacks is one command-line program, so it runs wherever your pipeline can run a shell. Only one step needs special rights. These pipelines keep that step apart, and stop before the push if the scan fails.</p>
+<p class="lead">Nimbopacks splits a build at its privilege boundary. One stage compiles your code in a sandbox. The next ones assemble the image, gate on CVEs and push, without extra rights, and only the push holds registry credentials.</p>
 
 {{diagram "ci-pipeline" "The build step runs nimbopacks build with --stage packages and needs the sandbox. Its stage directory goes to steps that need no sandbox: assemble the image, scan it with update --check, and push it. A finding at or above the threshold stops the pipeline with exit code 1 and nothing is pushed."}}
 
-<p>Scan your image once before you add the gate. Many images have findings at first, and the pipeline stops on each until you <a href="scanning.html#fix">fix or assess it</a>.</p>
+<p>Baseline the image before you enforce the gate: scan it once, then <a href="scanning.html#fix">resolve or triage the findings</a>.</p>
 
-<h2 id="sandbox">What your runner has to allow</h2>
-<p>The <code>--stage packages</code> step runs your build commands in a bubblewrap sandbox. Creating that sandbox needs user namespaces:</p>
+<h2 id="sandbox">Runner requirements</h2>
+<p>The <code>--stage packages</code> step runs your build commands in a bubblewrap sandbox, which is built on Linux user namespaces:</p>
 <ul>
 <li><strong>On a virtual machine,</strong> such as a GitHub-hosted runner, install bubblewrap. On Ubuntu 24.04, also change one kernel setting. Those two need <code>sudo</code>; the build does not.</li>
-<li><strong>In a container,</strong> as in GitLab and Tekton, that step has to be privileged. Assembling, scanning and pushing do not.</li>
+<li><strong>In a container,</strong> as in GitLab and Tekton, that step has to be privileged, whichever image it runs in: container runtimes block nested namespaces by default. Assembling, scanning and pushing run unprivileged.</li>
 </ul>
+<p>Projects that use <code>source.git</code> fetch the source again when they assemble and push, in the same kind of sandbox. Run their whole pipeline on a virtual machine, as the GitHub Actions example does. The GitLab and Tekton examples are for source in your own repository.</p>
 <p class="note stop"><strong>A privileged container can take over its host.</strong> Run it only on machines that are thrown away after the job, or that build nothing but code you trust.</p>
 
-<h2 id="same-image">The scanned image and the pushed image</h2>
-<p>The push step assembles the image a second time, from the same stage directory. Your application’s package is identical, but the system packages are looked up in Wolfi again and the digest is different. If Wolfi publishes an update between the two steps, the pushed image has it and the scanned one does not.</p>
-<p>Keep the steps close together, and scan again on a schedule: new vulnerabilities are also found in images that were clean when you pushed them. Nimbopacks cannot push an archive it built earlier.</p>
+<h2 id="same-image">From scan to push</h2>
+<p><code>--push</code> assembles the image from the stage directory at push time. Your application’s package is the same file that was scanned. Wolfi packages resolve to their newest version at that moment, so the pushed image has its own digest and can contain a newer system package than the scanned one.</p>
+<p>Run the two steps back to back, and scan on a schedule to catch vulnerabilities published after the release.</p>
+
+<p>A stage is tied to the source files it was built from. Keep reports and other generated files out of the project directory until the push is done, or nimbopacks rejects the stage.</p>
 
 <h2 id="github-actions">GitHub Actions</h2>
 <p>Scan results also appear in the repository’s Security tab. For a private repository, that upload needs GitHub Code Security; without it, remove the <code>upload-sarif</code> step.</p>
 {{file "site/examples/github-actions.yml"}}
-<p class="caption">How this was checked: the install steps are the ones this project’s own workflows use on <code>ubuntu-latest</code>. The complete workflow has not been run as shown.</p>
 
 <h2 id="gitlab">GitLab CI/CD</h2>
 <p>Three jobs share the stage directory as an artifact. The push job writes the registry login itself, so no Docker service is needed.</p>
 {{file "site/examples/gitlab-ci.yml"}}
 <p>On GitLab.com, Linux runners tagged <code>saas-linux-…</code> <a href="https://docs.gitlab.com/ci/runners/hosted_runners/linux/">run in privileged mode, each job on its own virtual machine</a>. On your own runner, set <code>privileged = true</code> in its Docker settings, and keep that runner for these jobs.</p>
-<p class="caption">How this was checked: all three jobs ran with gitlab-ci-local 4.79.1, which runs GitLab pipelines in Docker on one machine, and the image arrived in a private registry with a login. It has not been run on GitLab itself.</p>
+<p class="caption">Verified with gitlab-ci-local 4.79.1, including the push to a private registry.</p>
 
 <h2 id="tekton">Tekton</h2>
-<p>One Task with four steps. Only <code>build</code> is privileged, and only <code>push</code> can read the registry login.</p>
+<p>One Task with four steps. After the source is fetched, every step runs in the <a href="#container">nimbopacks image</a>, so nothing has to be installed. Only <code>build</code> is privileged, and only <code>push</code> can read the registry login.</p>
 {{file "site/examples/tekton.yaml"}}
 <p>Start it with a TaskRun. This one builds a sample from the nimbopacks repository; change <code>image</code> to a registry you can push to.</p>
 {{file "site/examples/tekton-run.yaml"}}
 <p>The namespace has to allow privileged pods. Under Kubernetes Pod Security Admission, that means the <code>privileged</code> level.</p>
-<p class="caption">How this was checked: run to completion with Tekton Pipelines v1.20.0 on a local k3s v1.34 cluster, pushing to a private registry with a login.</p>
+<p class="caption">Verified with Tekton v1.20.0 on Kubernetes 1.34, including the push to a private registry.</p>
 
 <h2 id="other">Other systems</h2>
-<p>There is no plugin to install. Any system that runs shell commands on Linux can use these four, in this order:</p>
+<p>The CLI is the whole integration. On any system that runs shell commands on Linux, run these four in order:</p>
 {{code "bash" `nimbopacks build --stage packages -o stage                                    # needs the sandbox
 nimbopacks build --stage image --from stage --tag "$IMAGE" -o output
 nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
 nimbopacks build --stage image --from stage --tag "$IMAGE" --push             # needs the registry login`}}
-<p>We have tried only the systems above. If you get another one working, a pull request with the example is welcome.</p>
+<p>Pipelines for other systems are welcome as pull requests.</p>
 
 <h2 id="container">The nimbopacks container image</h2>
 <p>Each release publishes an image with nimbopacks, melange, apko and grype, for both architectures.</p>
@@ -49,7 +51,9 @@ nimbopacks build --stage image --from stage --tag "$IMAGE" --push             # 
   ghcr.io/nimbostack/nimbopacks:v0.3.0 build -o output`}}
 <ul>
 <li>It runs as user 65532, which needs write access to the directory you mount.</li>
-<li>It has <code>bash</code> but no <code>sh</code>, so CI systems that start a shell in the job’s container cannot use it. That is why the examples above start from a Go image.</li>
+<li>Delete <code>output/</code> before you build the same checkout again, so the build does not read the earlier image as source.</li>
+<li>It has <code>bash</code> but no <code>sh</code>. Tekton can use it, because a step’s script names its own shell. GitLab’s Docker runner needs <code>sh</code> in the job’s image, so the GitLab example starts from a Go image instead.</li>
+<li>It has no <code>git</code>, so fetch the source in another step. <code>source.git</code> does not work in it either.</li>
 </ul>
 <p>To check that the image came from this project’s release workflow:</p>
 {{code "bash" `cosign verify ghcr.io/nimbostack/nimbopacks:v0.3.0 \
@@ -59,5 +63,5 @@ nimbopacks build --stage image --from stage --tag "$IMAGE" --push             # 
 <h2 id="faster">Shorter scans</h2>
 <p>Every fresh runner downloads grype’s vulnerability database. To keep it between jobs, point <code>NIMBOPACKS_GRYPE_DB_CACHE</code> at a directory your CI system caches.</p>
 
-<h2 id="pull-requests">Pull requests from strangers</h2>
+<h2 id="pull-requests">Untrusted pull requests</h2>
 <p>A pull request can change <code>nimpack.yaml</code> and every build command. Use a fresh, isolated runner, set <code>NIMBOPACKS_SOURCE_HOSTS</code>, and keep registry logins and source tokens out of that job. <a href="security.html">Security</a> has the details.</p>

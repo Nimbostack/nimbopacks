@@ -1,4 +1,4 @@
-<p class="lead"><code>nimbopacks update</code> builds your image and looks for known vulnerabilities with <a href="https://github.com/anchore/grype">grype</a>. Add <code>--check</code> to make a pipeline fail on them.</p>
+<p class="lead"><code>nimbopacks update</code> scans the SBOM and the image with <a href="https://github.com/anchore/grype">grype</a>, merges the findings, and reports the fixed version where one exists. With <code>--check</code> it is a gate: the exit code decides whether your pipeline continues.</p>
 
 {{diagram "cve-gate" "update --check scans the SBOM and the image and compares each finding with --fail-on. With nothing at the threshold it exits 0. Otherwise it exits 1 and CI stops. Then rebuild to get a fix for a system package, update a dependency for an application library, or record the finding in .grype.yaml if it does not affect you."}}
 
@@ -20,15 +20,39 @@ nimbopacks update --check --format sarif -o results.sarif    # for GitHub code s
 </tbody></table></div>
 
 <h2 id="two-scans">Why both the SBOM and the image</h2>
-<p>Each finds what the other misses. The SBOM lists the system packages but not the libraries inside your application. The image shows those libraries, but grype misses glibc there. Nimbopacks scans both and merges the findings. <a href="{{repo "docs/adr/0007-scan-the-built-image.md"}}">ADR-0007</a> has the measurements.</p>
+<p>The SBOM covers every system package. The image scan adds the libraries inside your application: Go modules, JARs, npm packages and Python wheels. Each has a blind spot the other covers: the SBOM does not list those libraries, and grype misses glibc in an image. Nimbopacks merges both into one report. <a href="{{repo "docs/adr/0007-scan-the-built-image.md"}}">ADR-0007</a> has the measurements.</p>
 
-<h2 id="clean">What a clean result means</h2>
-<p>Grype recognized no vulnerable package. That is not proof that there is none:</p>
+<h2 id="clean">Scope of a clean result</h2>
+<p>Grype matched no package in the image to a known vulnerability. Three things are outside the scope of that result:</p>
 <ul>
-<li>C code linked statically into a program carries no package information, so it cannot be checked.</li>
-<li>Neither does JavaScript that was bundled into one file.</li>
-<li>Scanning finds known vulnerabilities. It does not find backdoors or mistakes in your own code.</li>
+<li>C code linked statically into a program, which carries no package metadata.</li>
+<li>JavaScript bundled into one file, for the same reason.</li>
+<li>Backdoors, and defects in your own code. Scanning matches known vulnerabilities only.</li>
 </ul>
+
+<h2 id="measured">Reference results</h2>
+<p>One sample of each stack, scanned at the default threshold of <code>high</code>. The gate stops five of the six.</p>
+<div class="table"><table>
+<thead>
+<tr><th rowspan="2">Sample</th><th rowspan="2" class="num">Packages</th><th colspan="2" class="num">With high or critical CVEs</th><th rowspan="2">Default check</th></tr>
+<tr><th class="num">System</th><th class="num">Application</th></tr>
+</thead>
+<tbody>
+<tr><th><a href="{{repo "samples/go/rest"}}">Go, standard library</a></th><td class="num">3</td><td class="num">0</td><td class="num">0</td><td><span class="pass">Passes</span></td></tr>
+<tr><th><a href="{{repo "samples/web/static"}}">Static site, nginx</a></th><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/python/fastapi"}}">Python, FastAPI</a></th><td class="num">36</td><td class="num">5</td><td class="num">1</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/node/express"}}">Node.js, Express</a></th><td class="num">28</td><td class="num">3</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">30</td><td class="num">6</td><td class="num">0</td><td><span class="fail">Fails</span></td></tr>
+<tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">51</td><td class="num">3</td><td class="num">12</td><td><span class="fail">Fails</span></td></tr>
+</tbody></table></div>
+<p><strong>System</strong> counts the Wolfi packages with at least one high or critical finding. <strong>Application</strong> counts the libraries that come with the application.</p>
+<ul>
+<li><strong>glibc</strong> has findings in all five. The scan listed no fixed version for it, so these call for triage, not a rebuild.</li>
+<li><strong>Language runtimes</strong> add findings of their own, among them Node.js 20 and .NET 8.</li>
+<li><strong>Java</strong> findings come mostly from the Spring Boot version the sample pins. Updating the dependency is the fix.</li>
+<li><strong>Go</strong> compiles to a static binary. Its image has three packages, no glibc and no findings.</li>
+</ul>
+<p class="caption">nimbopacks {{.Release}}, x86_64, 2 January 2027. Vulnerability data is updated daily.</p>
 
 <h2 id="fix">What to do about a finding</h2>
 <div class="table"><table>
@@ -38,8 +62,6 @@ nimbopacks update --check --format sarif -o results.sarif    # for GitHub code s
 <tr><th>A library in your application</th><td>Update the dependency in your project, then build again.</td></tr>
 <tr><th>Something that does not affect you</th><td>Record why in <code>.grype.yaml</code>, as shown next.</td></tr>
 </tbody></table></div>
-
-<p>Expect findings on your first scan. On 2 January 2027, five of our six measured samples failed the default check, mostly because of glibc: see the <a href="index.html">table on the home page</a>.</p>
 
 <h2 id="triage">Ignore a finding on purpose</h2>
 <p>A <code>.grype.yaml</code> in the project root is used automatically. Say why each entry is there:</p>

@@ -1,4 +1,4 @@
-<p class="lead">The first sections show the real <code>nimpack.yaml</code> of small applications in the repository. Copy the one closest to yours, or clone the repository and build it as it is. Later sections cover special cases.</p>
+<p class="lead">Each stack below shows the complete <code>nimpack.yaml</code> of an application in the repository. CI rebuilds every sample each week and whenever the code behind it changes. Copy the one closest to yours.</p>
 
 <h2 id="go">Go</h2>
 <p>A standard-library HTTP server. The image holds the program, CA certificates and the base file layout.</p>
@@ -34,15 +34,16 @@
 <p>List each one under <code>artifacts</code>. This .NET solution puts an API and a worker in one image; the image starts the API.</p>
 {{file "samples/dotnet/monorepo/nimpack.yaml"}}
 
-<h2 id="upstream">Someone else’s repository</h2>
+<h2 id="upstream">Remote repository</h2>
 <p><code>source.git</code> builds a pinned commit of another repository instead of your project directory. A tag can be moved, so the commit is required and decides what is built.</p>
 {{file "site/examples/nimpack/upstream.yaml"}}
 {{diagram "upstream" "Nimbopacks checks the URL and the allowed hosts, then asks git, running in a sandbox, to fetch one commit over HTTPS without redirects. It refuses links that leave the tree, removes the .git directory, copies the overlay on top, and builds as usual."}}
 <p>In CI that builds pull requests, set <code>NIMBOPACKS_SOURCE_HOSTS</code> to the hosts you allow. See <a href="cli.html#environment">environment variables</a> for private repositories.</p>
 
-<h2 id="multi-arch">x86_64 and arm64 in one image</h2>
+<h2 id="multi-arch">Target multiple architectures</h2>
+<p><code>image.archs</code> builds one image index with an image for each architecture. Registries then serve the right one to each machine.</p>
 {{file "site/examples/nimpack/multi-arch.yaml"}}
-<p>On one machine, the other architecture runs under emulation, which is slow for large projects. To avoid that, build each half on its own machine and combine them:</p>
+<p>On one machine, the foreign architecture is built under QEMU emulation. For native speed, compile each architecture on its own runner and assemble once:</p>
 {{code "bash" `nimbopacks build --stage packages --arch x86_64  -o stage-x86_64     # on x86_64
 nimbopacks build --stage packages --arch aarch64 -o stage-aarch64    # on arm64
 nimbopacks build --stage image --from stage-x86_64 --from stage-aarch64 \

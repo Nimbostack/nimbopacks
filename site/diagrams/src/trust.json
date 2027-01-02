@@ -105,8 +105,8 @@
    "col": 2,
    "type": "security",
    "icon": "key",
-   "label": "Your secrets",
-   "sublabel": "And home directory"
+   "label": "Home directory",
+   "sublabel": "Keys, tokens, files"
   },
   {
    "id": "fil",

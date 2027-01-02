@@ -1,4 +1,4 @@
-# Build, scan and push an image with the nimbopacks CLI.
+# Build, scan and push an image with the nimbopacks container image.
 #
 #   kubectl apply -f tekton.yaml
 #   kubectl create secret docker-registry registry-login \
@@ -23,9 +23,9 @@ spec:
     - name: fail-on
       description: Lowest severity that stops the run
       default: high
-    - name: nimbopacks-version
-      description: Release of nimbopacks to use
-      default: v0.3.0
+    - name: nimbopacks-image
+      description: The nimbopacks release to use
+      default: ghcr.io/nimbostack/nimbopacks:v0.3.0
   workspaces:
     - name: registry-login
       description: Secret of type kubernetes.io/dockerconfigjson
@@ -33,12 +33,7 @@ spec:
     - name: work
       emptyDir: {}
   stepTemplate:
-    image: golang:1.26-bookworm
     env:
-      - name: GOBIN
-        value: /work/bin
-      - name: HOME
-        value: /work/home
       - name: TMPDIR
         value: /work/tmp
       - name: IMAGE
@@ -49,57 +44,68 @@ spec:
       - name: work
         mountPath: /work
   steps:
-    - name: prepare
+    # The nimbopacks image has no git, and runs as user 65532.
+    - name: fetch
+      image: alpine/git:v2.49.1
       env:
         - name: REPO
           value: $(params.repo)
         - name: REVISION
           value: $(params.revision)
-        - name: NIMBOPACKS_VERSION
-          value: $(params.nimbopacks-version)
       script: |
-        #!/bin/bash
-        set -euo pipefail
-        mkdir -p "$HOME" "$TMPDIR"
+        #!/bin/sh
+        set -eu
         git init -q /work/source
-        git -C /work/source fetch -q --depth 1 -- "$REPO" "$REVISION"
-        git -C /work/source checkout -q --detach FETCH_HEAD
-        go install "github.com/Nimbostack/nimbopacks/cmd/nimbopacks@$NIMBOPACKS_VERSION"
-        /work/bin/nimbopacks toolchain install
+        cd /work/source
+        git fetch -q --depth 1 -- "$REPO" "$REVISION"
+        git checkout -q --detach FETCH_HEAD
+        mkdir -p /work/tmp
+        chown -R 65532:65532 /work/source /work/tmp
+        chmod 0777 /work
 
     # The only privileged step: bubblewrap has to create a sandbox here.
     - name: build
+      image: $(params.nimbopacks-image)
       securityContext:
         privileged: true
       script: |
-        #!/bin/bash
+        #!/usr/bin/bash
         set -euo pipefail
-        apt-get update -qq && apt-get install -y -qq bubblewrap
-        /work/bin/nimbopacks build "$PROJECT" --stage packages -o /work/stage
+        nimbopacks build "$PROJECT" --stage packages -o /work/stage
 
     - name: scan
+      image: $(params.nimbopacks-image)
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
       env:
         - name: NIMBOPACKS_FAIL_ON
           value: $(params.fail-on)
       script: |
-        #!/bin/bash
+        #!/usr/bin/bash
         set -euo pipefail
-        /work/bin/nimbopacks build "$PROJECT" --stage image --from /work/stage \
+        nimbopacks build "$PROJECT" --stage image --from /work/stage \
           --tag "$IMAGE" -o /work/image
-        /work/bin/nimbopacks update "$PROJECT" --check \
+        # HOSTTYPE is set by bash: x86_64 or aarch64.
+        nimbopacks update "$PROJECT" --check \
           --image /work/image/image.tar \
-          --sbom "/work/image/sbom-$(uname -m).spdx.json"
+          --sbom "/work/image/sbom-$HOSTTYPE.spdx.json"
 
     # Only this step can read the registry login.
     - name: push
+      image: $(params.nimbopacks-image)
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
       workspaces:
         - name: registry-login
           mountPath: /registry-login
       script: |
-        #!/bin/bash
+        #!/usr/bin/bash
         set -euo pipefail
-        export DOCKER_CONFIG=/work/docker
-        mkdir -p "$DOCKER_CONFIG"
-        cp /registry-login/.dockerconfigjson "$DOCKER_CONFIG/config.json"
-        /work/bin/nimbopacks build "$PROJECT" --stage image --from /work/stage \
+        export DOCKER_CONFIG=/tmp
+        printf '%s' "$(</registry-login/.dockerconfigjson)" > /tmp/config.json
+        nimbopacks build "$PROJECT" --stage image --from /work/stage \
           --tag "$IMAGE" --push -o /work/pushed
