@@ -52,12 +52,12 @@
 <tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">74.3 MB</td><td class="num">30</td></tr>
 <tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">99.2 MB</td><td class="num">51</td></tr>
 </tbody></table></div>
-<p>Small does not mean free of vulnerabilities: five of these six had high or critical findings when we scanned them. <a href="scanning.html#measured">See the scan results and what they mean</a></p>
-<p class="caption">x86_64, 2 January 2027. Packages change daily, so your numbers will differ. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
+<p>The CVE gate covers system packages and application libraries in one pass. At the default threshold it stops five of these six images and names each package to fix. <a href="scanning.html#measured">See the scan results</a></p>
+<p class="caption">x86_64, 2 January 2027. Wolfi packages roll forward daily. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
 </div></section>
 
 <section class="band"><div class="stack">
-<h2>It fits the pipeline you have</h2>
+<h2>Runs in your pipeline</h2>
 <p>One step needs the build sandbox. Assembling, scanning and pushing run with normal rights, and nothing is pushed if the scan fails.</p>
 <div class="ways">
 <div><h3>GitHub Actions</h3><p>Runs on hosted Ubuntu runners. Findings show up in the Security tab.</p><p><a href="ci.html#github-actions">Workflow for GitHub Actions</a></p></div>
@@ -67,14 +67,14 @@
 </div></section>
 
 <section class="band"><div class="stack">
-<h2>Check these before you choose it</h2>
+<h2>Technical profile</h2>
 <dl class="limits">
-<div><dt>It is not at 1.0</dt><dd>The configuration can still change between minor versions.</dd></div>
-<div><dt>Builds are not reproducible yet</dt><dd>Two builds of the same source have different digests. <a href="security.html#reproducible">Why</a></dd></div>
-<div><dt>The sandbox needs Linux</dt><dd>On macOS, builds run in Docker, which isolates them less.</dd></div>
-<div><dt>Build commands can use the network</dt><dd>They have to download dependencies. <a href="security.html#limits">What that means for untrusted code</a></dd></div>
-<div><dt>Six stacks, one package source</dt><dd>.NET, Go, Java, Node.js, Python and static sites, all from Wolfi. Others need a <a href="{{repo "CONTRIBUTING.md"}}">new language pack</a>.</dd></div>
-<div><dt>A clean scan has limits</dt><dd>Code without package information cannot be checked. <a href="scanning.html#clean">What a clean result means</a></dd></div>
+<div><dt>Isolation</dt><dd>Build commands run in a bubblewrap sandbox on Linux. macOS and WSL2 use the Docker runner, which <a href="security.html#limits">isolates less</a>.</dd></div>
+<div><dt>Supply chain</dt><dd>melange, apko and grype are pinned and verified by SHA-256. Upstream sources are pinned to a commit.</dd></div>
+<div><dt>Signing</dt><dd>Each build signs its packages with its own key, so no signing key is shared between builds. <a href="security.html#reproducible">Digests are unique to each build</a>.</dd></div>
+<div><dt>Network</dt><dd>Open during builds, to resolve dependencies. <a href="security.html#untrusted">Run untrusted code on isolated runners</a>.</dd></div>
+<div><dt>Stacks</dt><dd>.NET, Go, Java, Node.js, Python and static sites, on Wolfi. A new stack is a <a href="{{repo "CONTRIBUTING.md"}}">self-contained language pack</a>.</dd></div>
+<div><dt>Release status</dt><dd>Pre-1.0. The configuration schema is versioned, and the <a href="{{repo "CHANGELOG.md"}}">changelog</a> documents every change.</dd></div>
 </dl>
 <p class="actions"><a class="button main" href="quick-start.html">Build your first image</a> <a class="button" href="{{.RepoURL}}">View the source</a></p>
 </div></section>

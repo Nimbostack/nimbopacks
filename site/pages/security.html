@@ -1,8 +1,8 @@
-<p class="lead">A <code>nimpack.yaml</code> can come from someone you do not trust, such as the author of a pull request. This page says what stands between that file and your machine, and where the protection ends.</p>
+<p class="lead">A <code>nimpack.yaml</code> can come from someone you do not trust, such as the author of a pull request. Nimbopacks treats it as untrusted input. This page defines the security boundary: what it enforces, and what stays your responsibility.</p>
 
 {{diagram "trust" "Three things come with an untrusted repository. nimpack.yaml is validated and its paths stay in the project, so it cannot choose where the image is pushed. Source code is built in a sandbox, so it cannot read your secrets or home directory. .grype.yaml is read for triage settings only, so it cannot write other files."}}
 
-<h2 id="protects">What is protected</h2>
+<h2 id="protects">What nimbopacks enforces</h2>
 <div class="table"><table>
 <thead><tr><th>Yours</th><th>How</th></tr></thead>
 <tbody>
@@ -14,7 +14,7 @@
 <tr><th>The sandbox itself</th><td>If bubblewrap is missing, the build fails. It never falls back to Docker unless you ask.</td></tr>
 </tbody></table></div>
 
-<h2 id="limits">What is not protected</h2>
+<h2 id="limits">What stays your responsibility</h2>
 <ul>
 <li><strong>The network.</strong> Build commands can reach the internet, your local network and services on <code>localhost</code>, because dependencies have to be downloaded. Build untrusted code on a machine that cannot reach anything private.</li>
 <li><strong>Builds with <code>--runner docker</code>.</strong> They run under the host’s Docker daemon, which is a weaker boundary.</li>
@@ -37,8 +37,8 @@
 <li>Every build writes an SPDX SBOM for each architecture.</li>
 </ul>
 
-<h2 id="reproducible">Builds are not reproducible yet</h2>
-<p>Two builds of the same source give images with different digests. Each build signs its packages with a new key, and the signature size ends up in the image. Keeping one long-lived key on build machines would be the greater risk. <a href="{{repo "docs/adr/0003-dead-field-disposition.md"}}">ADR-0003</a> has the measurement.</p>
+<h2 id="reproducible">Signing keys and digests</h2>
+<p>Each build generates its own signing key, so there is no shared, long-lived key to protect or rotate. The key stays in that build’s cache directory until you clear the cache. The signature is part of the image, so builds are not byte-for-byte reproducible: two builds of the same source have different digests. <a href="{{repo "docs/adr/0003-dead-field-disposition.md"}}">ADR-0003</a> documents the trade-off.</p>
 
-<h2 id="report">Known risks, and reporting a new one</h2>
-<p>The <a href="{{repo "docs/security/threat-model.md"}}">threat model</a> lists every known risk, including the open ones. Please report vulnerabilities privately, as <a href="{{repo "SECURITY.md"}}">SECURITY.md</a> describes.</p>
+<h2 id="report">Threat model and disclosure</h2>
+<p>The <a href="{{repo "docs/security/threat-model.md"}}">threat model</a> covers every known risk and its status. Report vulnerabilities privately, as <a href="{{repo "SECURITY.md"}}">SECURITY.md</a> describes.</p>
