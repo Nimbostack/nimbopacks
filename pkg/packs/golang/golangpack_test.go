@@ -1,9 +1,12 @@
 package golangpack
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Nimbostack/nimbopacks/internal/types"
 )
 
 func writeFile(t *testing.T, dir, name, content string) {
@@ -115,5 +118,29 @@ func TestPlan(t *testing.T) {
 	}
 	if plan.Apko.Entrypoint.Command != "/usr/bin/myapp" {
 		t.Errorf("expected /usr/bin/myapp, got %s", plan.Apko.Entrypoint.Command)
+	}
+}
+
+func TestPlan_GoOptions(t *testing.T) {
+	tests := []struct {
+		name    string
+		options map[string]string
+		want    map[string]string
+	}{
+		{"both", map[string]string{"CGO_ENABLED": "0", "GOFLAGS": "-trimpath", "ENTRYPOINT": "./cmd/a"}, map[string]string{"CGO_ENABLED": "0", "GOFLAGS": "-trimpath"}},
+		{"cgo on", map[string]string{"CGO_ENABLED": "1"}, map[string]string{"CGO_ENABLED": "1"}},
+		{"neither", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &types.NimpackConfig{Project: types.ProjectMeta{Name: "a", Version: "1"}, Build: types.BuildConfig{Options: tt.options}}
+			plan, err := (&Pack{}).Plan(t.Context(), t.TempDir(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := plan.Melange.Environment.Environment; !maps.Equal(got, tt.want) {
+				t.Errorf("environment = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

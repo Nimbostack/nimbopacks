@@ -321,6 +321,12 @@ The rename is a type-design fix, not cosmetics: the current name is the reason n
 noticed that `MelangeEnvironment` (`types.go:267`) has only `Contents` and therefore has
 nowhere to put an environment variable even if we wanted to.
 
+*Correction, 2027-01-02.* The Go pack generated `CGO_ENABLED` and `GOFLAGS` under `build.options`, and the
+loader recognised them, but nothing read them. The Go pack now does, and sets them for the build. This
+adds the `Environment` field to `types.MelangeEnvironment` that A8b describes, but not the
+`build.environment` key. `build.options` is still a keyword channel: no other key becomes a variable. It is a
+plan change for Go configs that set either key, `schema_version` stays `"1"`.
+
 *Carried open — A8b.* The same downstream survey found that the consumer project needs
 **real** build-time environment variables (`GOMODCACHE: /var/cache/melange`), which
 `build.options` by construction will not provide. The CTO's A8 ruling explicitly says not

@@ -103,6 +103,17 @@ func (p *Pack) Plan(_ context.Context, srcDir string, cfg *types.NimpackConfig) 
 		Runtime: cfg.Image.Packages,
 	}
 
+	// The go command reads these two from its environment, so they apply to
+	// build.command and artifacts as well.
+	for _, key := range []string{"CGO_ENABLED", "GOFLAGS"} {
+		if v, ok := cfg.Build.Options[key]; ok {
+			if melange.Environment.Environment == nil {
+				melange.Environment.Environment = map[string]string{}
+			}
+			melange.Environment.Environment[key] = v
+		}
+	}
+
 	// Determine build target.
 	// Prefer explicit ENTRYPOINT from config; fall back to scanning the source.
 	target := "."
