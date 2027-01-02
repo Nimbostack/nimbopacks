@@ -251,6 +251,7 @@ func TestDetect_Entrypoint(t *testing.T) {
 	}{
 		{"project file", map[string]string{"Shop.Api.csproj": web}, "Shop.Api"},
 		{"assembly name", map[string]string{"Shop.csproj": web + "<AssemblyName>shopd</AssemblyName>"}, "shopd"},
+		{"computed assembly name", map[string]string{"Shop.csproj": web + "<AssemblyName>$(Prefix).Svc</AssemblyName>"}, "Shop"},
 		{"the web project, not its tests", map[string]string{"A.Tests/A.Tests.csproj": lib, "Shop/Shop.csproj": web}, "Shop"},
 		{"unsafe for YAML", map[string]string{"My \"App.csproj": web}, ""},
 	}

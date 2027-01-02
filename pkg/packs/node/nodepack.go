@@ -113,24 +113,48 @@ type pkgJSON struct {
 	Deps    map[string]string `json:"dependencies"`
 }
 
-// scriptRe matches a script path that needs no quoting in the generated YAML.
-var scriptRe = regexp.MustCompile(`^[\w./-]+\.[cm]?js$`)
+var (
+	// startRe matches a cleaned path inside the project that needs no quoting
+	// in the generated YAML. Node also runs "bin/www", without an extension.
+	startRe = regexp.MustCompile(`^\w[\w./-]*$`)
+	mainRe  = regexp.MustCompile(`^\w[\w./-]*\.[cm]?js$`)
+)
+
+// startScript returns the script that a "node [options] script" command runs,
+// or "" if the command is another one.
+func startScript(command string) string {
+	args := strings.Fields(command)
+	if len(args) == 0 || args[0] != "node" {
+		return ""
+	}
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions":
+			i++ // the next argument is the option's value
+			continue
+		}
+		if strings.HasPrefix(args[i], "-") {
+			continue
+		}
+		if script := path.Clean(args[i]); startRe.MatchString(script) {
+			return script
+		}
+		return ""
+	}
+	return ""
+}
 
 // detectEntrypoint returns the script that starts the application, relative to
 // the project: the one `npm start` runs, else "main", else a usual name.
 func detectEntrypoint(srcDir string, pkg pkgJSON) string {
-	if args := strings.Fields(pkg.Scripts["start"]); len(args) > 1 && args[0] == "node" {
-		for _, arg := range args[1:] {
-			if scriptRe.MatchString(arg) {
-				return path.Clean(arg)
-			}
-		}
+	if script := startScript(pkg.Scripts["start"]); script != "" {
+		return script
 	}
 	// `npm init` writes "main": "index.js" whether or not the file exists, so
 	// it counts only if it is there or a build could create it.
 	_, builds := pkg.Scripts["build"]
-	if scriptRe.MatchString(pkg.Main) && (builds || pack.FileExists(srcDir, pkg.Main)) {
-		return path.Clean(pkg.Main)
+	if script := path.Clean(pkg.Main); mainRe.MatchString(script) && (builds || pack.FileExists(srcDir, script)) {
+		return script
 	}
 	for _, name := range []string{"index.js", "server.js", "app.js", "src/index.js", "src/server.js", "src/app.js"} {
 		if pack.FileExists(srcDir, name) {

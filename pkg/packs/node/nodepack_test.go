@@ -190,6 +190,9 @@ func TestDetect_Entrypoint(t *testing.T) {
 		want  string
 	}{
 		{"start script", `{"main":"index.js","scripts":{"start":"node --enable-source-maps ./bin/www.js"}}`, []string{"index.js"}, "bin/www.js"},
+		{"option with a value", `{"scripts":{"start":"node --require ./preload.js server.js"}}`, []string{"preload.js"}, "server.js"},
+		{"express generator", `{"scripts":{"start":"node ./bin/www"}}`, []string{"app.js"}, "bin/www"},
+		{"outside the project", `{"main":"/x.js","scripts":{"start":"node ../x.js"}}`, nil, "index.js"},
 		{"built by typescript", `{"scripts":{"build":"tsc","start":"node dist/index.js"}}`, nil, "dist/index.js"},
 		{"main", `{"main":"lib/main.cjs"}`, []string{"lib/main.cjs"}, "lib/main.cjs"},
 		{"main that a build creates", `{"main":"dist/a.js","scripts":{"build":"tsc"}}`, nil, "dist/a.js"},

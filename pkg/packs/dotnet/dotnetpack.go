@@ -190,7 +190,7 @@ func assemblyName(srcDir string, csprojFiles []string, appDirs ...[]string) stri
 	}
 	name := strings.TrimSuffix(filepath.Base(file), ".csproj")
 	if content, err := pack.ReadFile(srcDir, file); err == nil {
-		if m := assemblyRe.FindStringSubmatch(content); m != nil {
+		if m := assemblyRe.FindStringSubmatch(content); m != nil && plainNameRe.MatchString(m[1]) {
 			name = m[1]
 		}
 	}
