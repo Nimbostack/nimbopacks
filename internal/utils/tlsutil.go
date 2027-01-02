@@ -209,13 +209,8 @@ func validateCertPEM(data []byte) error {
 
 // NewTLSConfig creates a *tls.Config that trusts both system CAs
 // and any custom CAs from the nimbopacks config.
-// Used by the toolchain manager, updater, and registry push operations.
+// Used for registry pushes. It returns nil when there is nothing to add.
 func NewTLSConfig(srcDir string, cfg types.TLSConfig) (*tls.Config, error) {
-	if cfg.Insecure {
-		// #nosec G402 -- unreachable: NewTLSConfig has no callers, and config.Validate rejects tls.insecure: true (threat-model TLS-1).
-		return &tls.Config{InsecureSkipVerify: true}, nil
-	}
-
 	if !cfg.HasCustomCAs() {
 		return nil, nil // Use system defaults.
 	}
@@ -237,7 +232,7 @@ func NewTLSConfig(srcDir string, cfg types.TLSConfig) (*tls.Config, error) {
 		}
 	}
 
-	return &tls.Config{RootCAs: pool}, nil
+	return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}, nil
 }
 
 // systemBundles are the usual locations of the host's CA bundle, in the order

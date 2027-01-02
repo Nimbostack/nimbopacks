@@ -43,13 +43,6 @@ func Scan(extra ...string) []string {
 	})
 }
 
-// Push is for the one command that needs the operator's credentials. Registry
-// credential helpers read variables that cannot be listed here, such as those
-// of each cloud, so it passes everything except nimbopacks' own.
-func Push(extra ...string) []string {
-	return inherit(extra, func(name string) bool { return !strings.HasPrefix(name, "NIMBOPACKS_") })
-}
-
 func inherit(extra []string, keep func(name string) bool) []string {
 	env := []string{} // Not nil, which os/exec reads as "inherit everything".
 	for _, kv := range os.Environ() {
