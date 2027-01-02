@@ -53,7 +53,7 @@ docker run --rm -p 8080:8080 my-app:dev-amd64`}}
 
 <h2 id="scan">Scan it</h2>
 {{code "bash" `nimbopacks update --check`}}
-<p>This builds the image again, scans it, and exits with 1 if it finds a vulnerability rated high or critical. That is common, even for a new image. <a href="scanning.html">CVE scanning</a> explains the result and what to do about it.</p>
+<p>This builds the image again, scans it, and exits with 1 if it finds a vulnerability rated high or critical. <a href="scanning.html">CVE scanning</a> covers the results and how to resolve them.</p>
 
 <h2 id="push">Push it</h2>
 <p><code>--push</code> sends the image to the registry in <code>--tag</code>, using your <code>docker login</code> credentials.</p>

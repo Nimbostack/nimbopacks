@@ -18,7 +18,7 @@
 <tr><th class="nowrap"><code>build.options</code></th><td>Settings for the pack, listed below. These are not environment variables.</td></tr>
 <tr><th class="nowrap"><code>build.template</code></th><td>The template this file came from. For information only.</td></tr>
 </tbody></table></div>
-<p>Packs read these options and no others. The Go templates also set <code>CGO_ENABLED</code> and <code>GOFLAGS</code> here, which has no effect today.</p>
+<p>Packs read these options and no others. <code>CGO_ENABLED</code> and <code>GOFLAGS</code>, which the Go templates set, are accepted without effect.</p>
 <div class="table"><table><thead><tr><th>Option</th><th>Pack</th><th>Meaning</th></tr></thead><tbody>
 <tr><th><code>ENTRYPOINT</code></th><td>golang</td><td>Go package to build, such as <code>./cmd/server</code></td></tr>
 <tr><th><code>JAR_DIR</code></th><td>java</td><td>Directory the build writes the JAR to</td></tr>
@@ -37,7 +37,7 @@
 <tr><th class="nowrap"><code>image.archs</code></th><td><code>x86_64</code>, <code>aarch64</code> or both. Default: the machine that builds. <code>amd64</code> and <code>arm64</code> are refused.</td></tr>
 <tr><th class="nowrap"><code>image.labels</code></th><td>OCI annotations. They are also set as image labels.</td></tr>
 <tr><th class="nowrap"><code>image.layering</code></th><td>Leave it out for one layer. Otherwise set <code>strategy: origin</code> and a <code>budget</code> from 1 to 126, the number of layers on top of the metadata layer.</td></tr>
-<tr><th class="nowrap"><code>image.ports</code></th><td>No effect today: nimbopacks warns and ignores it, because apko cannot express it. Use <code>docker run -p</code> as usual.</td></tr>
+<tr><th class="nowrap"><code>image.ports</code></th><td>Reserved. apko has no equivalent, so nimbopacks warns and ignores it. Publish ports with <code>docker run -p</code>.</td></tr>
 </tbody></table></div>
 
 <h2 id="artifacts">artifacts</h2>

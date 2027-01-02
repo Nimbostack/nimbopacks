@@ -34,13 +34,13 @@
 <p>List each one under <code>artifacts</code>. This .NET solution puts an API and a worker in one image; the image starts the API.</p>
 {{file "samples/dotnet/monorepo/nimpack.yaml"}}
 
-<h2 id="upstream">Someone else’s repository</h2>
+<h2 id="upstream">Remote repository</h2>
 <p><code>source.git</code> builds a pinned commit of another repository instead of your project directory. A tag can be moved, so the commit is required and decides what is built.</p>
 {{file "site/examples/nimpack/upstream.yaml"}}
 {{diagram "upstream" "Nimbopacks checks the URL and the allowed hosts, then asks git, running in a sandbox, to fetch one commit over HTTPS without redirects. It refuses links that leave the tree, removes the .git directory, copies the overlay on top, and builds as usual."}}
 <p>In CI that builds pull requests, set <code>NIMBOPACKS_SOURCE_HOSTS</code> to the hosts you allow. See <a href="cli.html#environment">environment variables</a> for private repositories.</p>
 
-<h2 id="multi-arch">x86_64 and arm64 in one image</h2>
+<h2 id="multi-arch">Target multiple architectures</h2>
 {{file "site/examples/nimpack/multi-arch.yaml"}}
 <p>On one machine, the other architecture runs under emulation, which is slow for large projects. To avoid that, build each half on its own machine and combine them:</p>
 {{code "bash" `nimbopacks build --stage packages --arch x86_64  -o stage-x86_64     # on x86_64

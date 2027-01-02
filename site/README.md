@@ -18,8 +18,11 @@ go test ./site                                   # links, anchors and example fi
 In a page, `{{file "samples/go/rest/nimpack.yaml"}}` shows a file of this repository and `{{repo "docs/adr"}}` links to
 one. The build fails if it does not exist.
 
+**Write with technical confidence.** State limits as engineering facts, without hedging or apology, and never leave out one
+that affects security.
+
 **Say only what the code does.** Check a claim against the code, not against other documentation. Numbers on the home
 and CVE scanning pages come from the same real builds and carry their date; measure all of them again when you change one.
 
 **For each release,** change `release` in `build.go` and the version in `examples/` and `pages/`, and run the pipelines
-again before you keep the "How this was checked" notes on the CI page.
+again before you keep the "Verified with" notes on the CI page.
