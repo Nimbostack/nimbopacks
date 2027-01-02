@@ -9,14 +9,17 @@ exact versions during the build.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/python-fastapi-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 python-fastapi-sample
+docker load -i /tmp/python-fastapi-sample/image.tar
+docker run --rm -p 8080:8080 python-fastapi-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

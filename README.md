@@ -45,13 +45,15 @@ cd my-app
 nimbopacks init --detect
 
 # 3. Build, load and run
-nimbopacks build --tag my-app:dev -o output
-docker load -i output/image.tar                      # adds the architecture to the name
+nimbopacks build --tag my-app:dev -o ../my-app-image
+docker load -i ../my-app-image/image.tar             # adds the architecture to the name
 docker run --rm -p 8080:8080 my-app:dev-amd64        # my-app:dev-arm64 on an arm64 machine
 
 # 4. Scan for CVEs
 nimbopacks update --check
 ```
+
+Keep the output directory outside your project, or the next build can copy the old image into the new one.
 
 No project at hand? Build a sample: `cd samples/go/rest && nimbopacks build`.
 
@@ -93,8 +95,9 @@ image:
     - ca-certificates-bundle
 ```
 
-Builds are not byte-for-byte reproducible yet: each one signs its packages with a new key, which changes the
-image digest. [ADR-0003](docs/adr/0003-dead-field-disposition.md) explains why.
+Builds are not byte-for-byte reproducible: building the same thing twice gives the same application but a
+different image digest. Each build signs its packages with a new key and records its own work directory, and
+both end up in the image. [ADR-0003](docs/adr/0003-dead-field-disposition.md) explains why the key is not reused.
 
 ## Templates
 
@@ -175,8 +178,8 @@ nimbopacks update --check                       # fail on high and critical
 nimbopacks update --check --fail-on critical    # fail on critical only
 nimbopacks update --check --format sarif -o results.sarif    # for GitHub Code Scanning
 
-# Scan an existing build. Pass both; repeat --sbom for each architecture.
-nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
+# Scan an existing build. Pass both; repeat --sbom for each architecture (sbom-aarch64.spdx.json on arm64).
+nimbopacks update --check --image ../my-app-image/image.tar --sbom ../my-app-image/sbom-x86_64.spdx.json
 ```
 
 | Exit code | Meaning |

@@ -10,14 +10,17 @@ boilerplate, it registers two services that ship with `grpc-go` and need no
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/go-grpc-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 50051:50051 go-grpc-sample
+docker load -i /tmp/go-grpc-sample/image.tar
+docker run --rm -p 50051:50051 go-grpc-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

@@ -49,14 +49,17 @@ layer, and overflows anything else into one shared layer.
 ## 1. Build the image
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/layering-sample
 ```
 
 ## 2. Inspect the layers
 
 ```bash
-docker inspect layering-sample | jq '.[0].RootFS.Layers'
+docker load -i /tmp/layering-sample/image.tar
+docker inspect layering-sample:latest-amd64 | jq '.[0].RootFS.Layers'
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 You should see roughly `budget + 1` entries — one per origin-group plus
 the top metadata layer. Compare against the same build with `layering:`
@@ -87,8 +90,9 @@ layering:
 Rebuild after each change and re-inspect:
 
 ```bash
-nimbopacks build
-docker inspect layering-sample | jq '.[0].RootFS.Layers | length'
+nimbopacks build -o /tmp/layering-sample
+docker load -i /tmp/layering-sample/image.tar
+docker inspect layering-sample:latest-amd64 | jq '.[0].RootFS.Layers | length'
 ```
 
 ## Picking a budget

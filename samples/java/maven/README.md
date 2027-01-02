@@ -7,14 +7,17 @@ entrypoint can reference a stable path.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/java-maven-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 java-maven-sample
+docker load -i /tmp/java-maven-sample/image.tar
+docker run --rm -p 8080:8080 java-maven-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

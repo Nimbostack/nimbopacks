@@ -16,9 +16,12 @@ nimbopacks toolchain install
 
 # Pick any sample and build
 cd samples/go/rest
-nimbopacks build
-docker run --rm -p 8080:8080 go-rest-sample
+nimbopacks build -o /tmp/go-rest-sample
+docker load -i /tmp/go-rest-sample/image.tar
+docker run --rm -p 8080:8080 go-rest-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## Verifying samples
 
@@ -109,7 +112,9 @@ for production container images:
 - **CVE gating & triage** — `nimbopacks update --check` scans the SBOM with grype,
   fails CI on a severity threshold, emits SARIF, and honors a `.grype.yaml`
   triage policy. See [showcase/cve-patching](showcase/cve-patching).
-- **Reproducible builds** — melange + apko produce deterministic, signed packages.
+- **Predictable builds** — the same source, `nimpack.yaml` and package versions give the same
+  application. The image digest still changes with every build, so builds are not byte-for-byte
+  reproducible. See [ADR-0003](../docs/adr/0003-dead-field-disposition.md).
 - **apko-native layering** — tune layer count/grouping for cache efficiency. See
   [showcase/layering](showcase/layering).
 - **Custom CA trust** — inject corporate/private CAs into the build and image for

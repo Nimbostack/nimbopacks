@@ -10,14 +10,17 @@ generate one on first install. To pin lockfile-style, commit
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/node-fastify-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 node-fastify-sample
+docker load -i /tmp/node-fastify-sample/image.tar
+docker run --rm -p 8080:8080 node-fastify-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

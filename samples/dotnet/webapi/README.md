@@ -6,14 +6,17 @@ controller-based model rather than the minimal-API style.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/dotnet-webapi-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 dotnet-webapi-sample
+docker load -i /tmp/dotnet-webapi-sample/image.tar
+docker run --rm -p 8080:8080 dotnet-webapi-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

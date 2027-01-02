@@ -10,14 +10,17 @@ shipped) and skips the daemon for clean container builds.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/java-gradle-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 java-gradle-sample
+docker load -i /tmp/java-gradle-sample/image.tar
+docker run --rm -p 8080:8080 java-gradle-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

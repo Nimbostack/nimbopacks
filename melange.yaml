@@ -2,7 +2,7 @@ package:
   name: nimbopacks
   version: 0.1.0
   epoch: 0
-  description: Minimal, reproducible OCI container images from source — with atomic CVE patching
+  description: Minimal OCI container images from source, with SBOMs and CVE scanning
   copyright:
     - license: Apache-2.0
 
