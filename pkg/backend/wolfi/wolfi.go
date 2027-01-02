@@ -260,8 +260,12 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 		common = append(common, "--keyring-append", key)
 	}
 
-	// The output directory may hold an earlier build's SBOMs. Remove the ones
-	// this build must produce, so a stale file cannot be scanned in their place.
+	// Start without an earlier build's files, so a stale SBOM cannot be scanned
+	// for this image, and a failed build leaves nothing for the next one to take
+	// for source (stage.WithoutOutput).
+	if err := removeImage(outputDir, tarball); err != nil {
+		return nil, err
+	}
 	sboms := make([]backend.ArchSBOM, 0, len(buildResult.Archs))
 	for _, arch := range buildResult.Archs {
 		path := filepath.Join(outputDir, "sbom-"+arch+".spdx.json")
@@ -273,6 +277,10 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 
 	args := append([]string{"build", apkoPath, tag, tarball, "--sbom-path", outputDir}, common...)
 	if err := runTool(ctx, toolenv.Build(caEnv...), os.Stdout, "apko", args...); err != nil {
+		for _, s := range sboms {
+			_ = os.Remove(s.Path)
+		}
+		_ = os.Remove(tarball)
 		return nil, fmt.Errorf("apko build: %w", err)
 	}
 	for _, s := range sboms {
@@ -337,6 +345,31 @@ func (b *Backend) CheckUpdates(_ context.Context, packages []string, _ *types.Up
 }
 
 // --- Helpers ---
+
+// removeImage removes the image of an earlier build and the SBOMs of all its
+// architectures. SBOMs without an image are not known to be ours and stay.
+func removeImage(outputDir, tarball string) error {
+	err := os.Remove(tarball)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("removing old image: %w", err)
+	}
+	entries, err := os.ReadDir(outputDir)
+	if err != nil {
+		return fmt.Errorf("removing old SBOMs: %w", err)
+	}
+	for _, e := range entries {
+		if ok, _ := filepath.Match("sbom-*.spdx.json", e.Name()); !ok {
+			continue
+		}
+		if err := os.Remove(filepath.Join(outputDir, e.Name())); err != nil {
+			return fmt.Errorf("removing old SBOM: %w", err)
+		}
+	}
+	return nil
+}
 
 // lookPath is exec.LookPath; tests replace it to simulate a host without bwrap.
 var lookPath = exec.LookPath

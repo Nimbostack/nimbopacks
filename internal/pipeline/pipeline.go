@@ -191,8 +191,16 @@ func Build(ctx context.Context, opts BuildOptions) (*backend.ImageResult, error)
 			Archs:          merged.Archs,
 		}
 	} else {
+		tree, skipped, err := stage.WithoutOutput(sourceDir, workDir)
+		if err != nil {
+			return nil, fmt.Errorf("source: %w", err)
+		}
+		if len(skipped) > 0 {
+			defer os.RemoveAll(tree)
+			fmt.Printf("  → Leaving out files of earlier builds: %s\n", strings.Join(skipped, ", "))
+		}
 		buildResult, err = b.BuildPackage(ctx, plan, backend.BuildOpts{
-			SourceDir:  sourceDir,
+			SourceDir:  tree,
 			ProjectDir: opts.SourceDir,
 			WorkDir:    workDir,
 			TLS:        cfg.TLS,

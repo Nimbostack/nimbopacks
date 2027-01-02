@@ -177,6 +177,34 @@ func assemble(t *testing.T, opts backend.ImageOpts, archs ...string) (*backend.I
 	}, opts)
 }
 
+// An image without SBOMs looks like a file of the project to the next build.
+func TestAssembleImage_FailureLeavesNoImage(t *testing.T) {
+	old := runTool
+	t.Cleanup(func() { runTool = old })
+	out := t.TempDir()
+	tarball := filepath.Join(out, "image.tar")
+	for _, name := range []string{"image.tar", "sbom-x86_64.spdx.json", "sbom-aarch64.spdx.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(out, name), []byte("earlier"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runTool = func(context.Context, []string, io.Writer, string, ...string) error {
+		if _, err := os.Stat(tarball); !os.IsNotExist(err) {
+			t.Errorf("the earlier image was still there: %v", err)
+		}
+		return errors.Join(os.WriteFile(tarball, nil, 0o600), os.WriteFile(filepath.Join(out, "sbom-x86_64.spdx.json"), nil, 0o600), errors.New("apko failed"))
+	}
+	_, err := (&Backend{}).AssembleImage(t.Context(), &types.BuildPlan{}, &backend.BuildResult{
+		PackagesDir: filepath.Join(t.TempDir(), "packages"), Archs: []string{"x86_64"},
+	}, backend.ImageOpts{OutputDir: out})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if left, err := filepath.Glob(filepath.Join(out, "*")); err != nil || !slices.Equal(left, []string{filepath.Join(out, "notes.txt")}) {
+		t.Errorf("left %q, %v; want only notes.txt", left, err)
+	}
+}
+
 func TestBuildPackage_OneRunPerArch(t *testing.T) {
 	stubLookPath(t, "bwrap")
 	setHost(t, "darwin", "arm64", nil) // no emulation check
