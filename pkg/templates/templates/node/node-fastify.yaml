@@ -12,11 +12,12 @@ project:
 build:
   pack: node
   template: node-fastify
-  command: "npm install --omit=dev"
+  # Builds TypeScript if there is a build script, then drops what only the build needs.
+  command: "npm install && npm run build --if-present && npm prune --omit=dev"
 
 image:
   entrypoint: node
-  cmd: ["/app/index.js"]
+  cmd: ["/app/{{ or .Entrypoint "index.js" }}"]
   packages:
     - nodejs-20
     - ca-certificates-bundle

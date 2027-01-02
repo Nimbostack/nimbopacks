@@ -19,7 +19,7 @@ build:
 
 image:
   entrypoint: dotnet
-  cmd: ["/app/{{ .ProjectName }}.dll"]
+  cmd: ["/app/{{ or .Entrypoint .ProjectName }}.dll"]
   packages:
     - dotnet-8-runtime
     - ca-certificates-bundle

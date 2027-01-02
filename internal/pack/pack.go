@@ -71,6 +71,10 @@ func FindFilesRecursive(srcDir, pattern string) ([]string, error) {
 			return nil
 		}
 		if info.IsDir() {
+			// The root is always searched, whatever its name: "." is a name too.
+			if path == srcDir {
+				return nil
+			}
 			name := info.Name()
 			if strings.HasPrefix(name, ".") || skipDirs[name] {
 				return filepath.SkipDir

@@ -260,6 +260,30 @@ func TestAssembleImage(t *testing.T) {
 	}
 }
 
+// The image must install exactly the package that was built.
+func TestUseBuiltPackage(t *testing.T) {
+	plan := types.ApkoContents{
+		Repositories: []string{"https://packages.wolfi.dev/os", "/home/build/packages"},
+		Packages:     []string{"wolfi-baselayout", "app", "app-tools"},
+	}
+	pkg := types.MelangePackage{Name: "app", Version: "0.0.1", Epoch: 2}
+	for dir, want := range map[string][2]string{
+		"/work/packages":    {"@local /work/packages", "app=0.0.1-r2@local"},
+		"/my work/packages": {"/my work/packages", "app=0.0.1-r2"},
+	} {
+		got := useBuiltPackage(plan, pkg, dir)
+		if want := []string{"https://packages.wolfi.dev/os", want[0]}; !slices.Equal(got.Repositories, want) {
+			t.Errorf("repositories = %q, want %q", got.Repositories, want)
+		}
+		if want := []string{"wolfi-baselayout", want[1], "app-tools"}; !slices.Equal(got.Packages, want) {
+			t.Errorf("packages = %q, want %q", got.Packages, want)
+		}
+	}
+	if plan.Packages[1] != "app" {
+		t.Error("the plan must not change")
+	}
+}
+
 func TestAssembleImage_Push(t *testing.T) {
 	orig := pushArchive
 	t.Cleanup(func() { pushArchive = orig })

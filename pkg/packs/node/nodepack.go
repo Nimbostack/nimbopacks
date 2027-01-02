@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
+	"regexp"
 	"strings"
 
 	"github.com/Nimbostack/nimbopacks/internal/pack"
@@ -37,6 +39,7 @@ func (p *Pack) Detect(_ context.Context, srcDir string) (*types.DetectResult, er
 	if pack.FileExists(srcDir, "tsconfig.json") {
 		meta["typescript"] = "true"
 	}
+	meta["entrypoint"] = detectEntrypoint(srcDir, pkg)
 	suggested := "node-express"
 	switch fw {
 	case "nextjs":
@@ -104,8 +107,61 @@ func detectPM(d string) string {
 }
 
 type pkgJSON struct {
-	Name string            `json:"name"`
-	Deps map[string]string `json:"dependencies"`
+	Name    string            `json:"name"`
+	Main    string            `json:"main"`
+	Scripts map[string]string `json:"scripts"`
+	Deps    map[string]string `json:"dependencies"`
+}
+
+var (
+	// startRe matches a cleaned path inside the project that needs no quoting
+	// in the generated YAML. Node also runs "bin/www", without an extension.
+	startRe = regexp.MustCompile(`^\w[\w./-]*$`)
+	mainRe  = regexp.MustCompile(`^\w[\w./-]*\.[cm]?js$`)
+)
+
+// startScript returns the script that a "node [options] script" command runs,
+// or "" if the command is another one.
+func startScript(command string) string {
+	args := strings.Fields(command)
+	if len(args) == 0 || args[0] != "node" {
+		return ""
+	}
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions":
+			i++ // the next argument is the option's value
+			continue
+		}
+		if strings.HasPrefix(args[i], "-") {
+			continue
+		}
+		if script := path.Clean(args[i]); startRe.MatchString(script) {
+			return script
+		}
+		return ""
+	}
+	return ""
+}
+
+// detectEntrypoint returns the script that starts the application, relative to
+// the project: the one `npm start` runs, else "main", else a usual name.
+func detectEntrypoint(srcDir string, pkg pkgJSON) string {
+	if script := startScript(pkg.Scripts["start"]); script != "" {
+		return script
+	}
+	// `npm init` writes "main": "index.js" whether or not the file exists, so
+	// it counts only if it is there or a build could create it.
+	_, builds := pkg.Scripts["build"]
+	if script := path.Clean(pkg.Main); mainRe.MatchString(script) && (builds || pack.FileExists(srcDir, script)) {
+		return script
+	}
+	for _, name := range []string{"index.js", "server.js", "app.js", "src/index.js", "src/server.js", "src/app.js"} {
+		if pack.FileExists(srcDir, name) {
+			return name
+		}
+	}
+	return "index.js"
 }
 
 func parsePkg(d string) pkgJSON {

@@ -27,6 +27,16 @@ while the major version is 0, a change to the configuration surface is a minor b
 - **Sample READMEs load the image before running it** and use the name it is loaded under.
 - **The docs and `build --help` no longer say builds are reproducible.** Two builds of the same source give the
   same application but different image digests. Nothing about the build changed. (ADR-0003)
+- **Fixed: `init --detect` and `detect` find .NET projects when run inside the project.** They skipped the current
+  directory. They also tell a Web API from a minimal API, and recognise Hugo sites.
+- **Fixed: generated configs start the right program.** Node configs use the script that `npm start` runs, without
+  its Node options such as `--require`. .NET configs use the name of the project file. Before, a plain JavaScript
+  Express image stopped with "Cannot find module", and a .NET project in a directory with another name would
+  have failed too.
+- **Fixed templates:** `dotnet-webapi` and `dotnet-minimal-api` did not install the .NET SDK and could not build, and
+  `node-nextjs` images stopped with "Cannot find module '/app/server.js'". `node-express`, `node-fastify` and
+  `node-hono` also build TypeScript. No Node template needs a lockfile.
+- **Fixed: the image always installs the package that was just built,** by exact version and from the local repository.
 
 ## 0.3.0 — 2027-01-02
 

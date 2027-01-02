@@ -55,6 +55,9 @@ func (p *Pack) Detect(_ context.Context, srcDir string) (*types.DetectResult, er
 		confidence = 0.9
 		summary = fmt.Sprintf("Web project (%s)", framework)
 		suggested = "web-spa"
+		if framework == "hugo" {
+			suggested = "web-hugo"
+		}
 	}
 
 	// Check for pre-built static output.

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -105,7 +107,7 @@ func (p *Pack) Detect(_ context.Context, srcDir string) (*types.DetectResult, er
 	isMinimal := false
 	if len(csprojFiles) == 1 {
 		if content, err := pack.ReadFile(srcDir, "Program.cs"); err == nil {
-			if strings.Contains(content, "WebApplication.CreateBuilder") && !strings.Contains(content, "class Startup") {
+			if strings.Contains(content, "WebApplication.CreateBuilder") && !strings.Contains(content, "class Startup") && !strings.Contains(content, "AddControllers") {
 				isMinimal = true
 				meta["minimal_api"] = "true"
 			}
@@ -148,6 +150,14 @@ func (p *Pack) Detect(_ context.Context, srcDir string) (*types.DetectResult, er
 		summary = ".NET project"
 	}
 
+	// The templates start the program by its file name, which comes from the
+	// project file and not from the directory.
+	if suggested == "dotnet-solution" {
+		meta["entrypoint"] = strings.TrimSuffix(meta["solution_file"], ".sln")
+	} else if name := assemblyName(srcDir, csprojFiles, webProjects, workerProjects); name != "" {
+		meta["entrypoint"] = name
+	}
+
 	return &types.DetectResult{
 		PackName:          p.Name(),
 		Confidence:        confidence,
@@ -155,6 +165,39 @@ func (p *Pack) Detect(_ context.Context, srcDir string) (*types.DetectResult, er
 		SuggestedTemplate: suggested,
 		Metadata:          meta,
 	}, nil
+}
+
+var (
+	assemblyRe = regexp.MustCompile(`<AssemblyName>\s*([^<]*?)\s*</AssemblyName>`)
+	// Names outside this set would need quoting in the generated YAML.
+	plainNameRe = regexp.MustCompile(`^[\w.-]+$`)
+)
+
+// assemblyName returns the name dotnet publish gives the application: the
+// first web project, else the first worker, else the first project.
+func assemblyName(srcDir string, csprojFiles []string, appDirs ...[]string) string {
+	if len(csprojFiles) == 0 {
+		return ""
+	}
+	file := csprojFiles[0]
+	if dirs := slices.Concat(appDirs...); len(dirs) > 0 {
+		for _, f := range csprojFiles {
+			if filepath.ToSlash(filepath.Dir(f)) == dirs[0] {
+				file = f
+				break
+			}
+		}
+	}
+	name := strings.TrimSuffix(filepath.Base(file), ".csproj")
+	if content, err := pack.ReadFile(srcDir, file); err == nil {
+		if m := assemblyRe.FindStringSubmatch(content); m != nil && plainNameRe.MatchString(m[1]) {
+			name = m[1]
+		}
+	}
+	if !plainNameRe.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 func (p *Pack) GenerateConfig(_ context.Context, _ string, detected *types.DetectResult, templateName string) (*types.NimpackConfig, error) {
