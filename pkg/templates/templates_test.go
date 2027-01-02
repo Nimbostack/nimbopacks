@@ -188,3 +188,17 @@ func TestTemplates_NoForbiddenKeys(t *testing.T) {
 		}
 	}
 }
+
+// server.js exists only in the standalone output, so the template must create
+// that output and copy it to where the image starts it.
+func TestRender_NextJSCopiesStandaloneOutput(t *testing.T) {
+	out, err := Render("node-nextjs", TemplateVars{ProjectName: "web", Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"NEXT_PRIVATE_STANDALONE=true", "cp -r .next/standalone/. /home/build/output/app/", `cmd: ["/app/server.js"]`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered template lacks %q", want)
+		}
+	}
+}

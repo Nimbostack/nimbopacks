@@ -24,11 +24,13 @@ while the major version is 0, a change to the configuration surface is a minor b
   same application but different image digests. Nothing about the build changed. (ADR-0003)
 - **Fixed: `init --detect` and `detect` find .NET projects when run inside the project.** They skipped the current
   directory. They also tell a Web API from a minimal API, and recognise Hugo sites.
-- **Fixed: generated configs start the right program.** Node configs use the script that `npm start` runs, and .NET
-  configs the name of the project file. Before, a plain JavaScript Express image stopped with "Cannot find
-  module", and a .NET project in a directory with another name would have failed too.
-- **Fixed templates:** `dotnet-webapi` and `dotnet-minimal-api` did not install the .NET SDK and could not build.
-  `node-express`, `node-fastify` and `node-hono` also build TypeScript, and need no lockfile.
+- **Fixed: generated configs start the right program.** Node configs use the script that `npm start` runs, without
+  its Node options such as `--require`. .NET configs use the name of the project file. Before, a plain JavaScript
+  Express image stopped with "Cannot find module", and a .NET project in a directory with another name would
+  have failed too.
+- **Fixed templates:** `dotnet-webapi` and `dotnet-minimal-api` did not install the .NET SDK and could not build, and
+  `node-nextjs` images stopped with "Cannot find module '/app/server.js'". `node-express`, `node-fastify` and
+  `node-hono` also build TypeScript. No Node template needs a lockfile.
 
 ## 0.3.0 — 2027-01-02
 
