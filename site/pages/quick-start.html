@@ -1,7 +1,7 @@
-<p class="lead">Install the tool, build an image from your own project, run it and scan it. You need Linux, or Docker on macOS and WSL2.</p>
+<p class="lead">From source tree to scanned OCI image: install the CLI, generate <code>nimpack.yaml</code>, build and scan. Builds run on Linux, and through Docker on macOS and WSL2.</p>
 
-<h2 id="requirements">Before you start</h2>
-<p>Builds run inside a <a href="https://github.com/containers/bubblewrap">bubblewrap</a> sandbox, so it has to be installed first.</p>
+<h2 id="requirements">Requirements</h2>
+<p>Build commands run inside a <a href="https://github.com/containers/bubblewrap">bubblewrap</a> sandbox, which uses unprivileged user namespaces.</p>
 <div class="table"><table>
 <thead><tr><th>System</th><th>What to do</th></tr></thead>
 <tbody>
@@ -29,37 +29,39 @@ sudo install nimbopacks /usr/local/bin/`}}
 
 <h2 id="build">Build your first image</h2>
 <ol>
-<li>Create <code>nimpack.yaml</code>. Nimbopacks looks at your project and writes the file. Read it: it decides everything about the build.</li>
-<li>Build. The image and its SBOMs go to <code>output/</code>.</li>
+<li><code>init --detect</code> identifies the stack and writes <code>nimpack.yaml</code>, the complete input to the build. Review it and commit it.</li>
+<li><code>build</code> compiles in the sandbox and writes the image and one SBOM for each architecture. Keep that directory outside the project, so the build does not read it as source.</li>
 </ol>
 {{code "bash" `cd my-app
 nimbopacks init --detect
-nimbopacks build --tag my-app:dev -o output`}}
+nimbopacks build --tag my-app:dev -o ../my-app-image`}}
 <p>For a small Go server, the two commands end like this:</p>
 {{code "text" `Detected: Go project
 Suggested template: go
 ✓ Created nimpack.yaml
 …
-  ✓ Image: output/image.tar
+  ✓ Image: ../my-app-image/image.tar
   ✓ Tag:   my-app:dev
-  ✓ SBOM:  output/sbom-x86_64.spdx.json
+  ✓ SBOM:  ../my-app-image/sbom-x86_64.spdx.json
   ✓ Digest: sha256:8e446d8bea72845a1eb9cafa362b1e4a1a220bdf13296ff785832b3f2488cdad`}}
-<p>No project at hand? Clone the repository and build a sample: <code>cd samples/go/rest &amp;&amp; nimbopacks build --tag my-app:dev -o output</code>.</p>
+<p>No project at hand? Clone the repository and build a sample: <code>cd samples/go/rest &amp;&amp; nimbopacks build --tag my-app:dev -o ../my-app-image</code>.</p>
 
 <h2 id="run">Run it</h2>
-<p>The build writes an archive, so load it into Docker first. Loading adds the architecture to the tag: <code>my-app:dev-amd64</code>, or <code>my-app:dev-arm64</code> on an arm64 machine.</p>
-{{code "bash" `docker load -i output/image.tar
+<p>The build writes an OCI archive without touching a Docker daemon. Loading it adds the architecture to the tag: <code>my-app:dev-amd64</code>, or <code>my-app:dev-arm64</code> on an arm64 machine.</p>
+{{code "bash" `docker load -i ../my-app-image/image.tar
 docker run --rm -p 8080:8080 my-app:dev-amd64`}}
 
 <h2 id="scan">Scan it</h2>
-{{code "bash" `nimbopacks update --check`}}
-<p>This builds the image again, scans it, and exits with 1 if it finds a vulnerability rated high or critical. <a href="scanning.html">CVE scanning</a> covers the results and how to resolve them.</p>
+{{code "bash" `nimbopacks update --check \
+  --image ../my-app-image/image.tar \
+  --sbom ../my-app-image/sbom-x86_64.spdx.json`}}
+<p>This scans the image you just built and exits with 1 on any finding rated high or critical. On an arm64 machine, the SBOM is <code>sbom-aarch64.spdx.json</code>. <a href="scanning.html">CVE scanning</a> covers the results and how to resolve them.</p>
 
 <h2 id="push">Push it</h2>
 <p><code>--push</code> sends the image to the registry in <code>--tag</code>, using your <code>docker login</code> credentials.</p>
 {{code "bash" `nimbopacks build --tag ghcr.io/myorg/my-app:v1.0.0 --push`}}
 
-<h2 id="problems">If something goes wrong</h2>
+<h2 id="problems">Troubleshooting</h2>
 <div class="table"><table>
 <thead><tr><th>You see</th><th>Do this</th></tr></thead>
 <tbody>

@@ -1,10 +1,10 @@
 <section class="hero">
 <div>
 <div class="rule"></div>
-<h1>Container images with a packing slip.</h1>
-<p>Nimbopacks turns source code into a minimal container image, without a Dockerfile. Every build lists what went into the image, and the same tool scans it for known vulnerabilities.</p>
+<h1>Minimal OCI images. No Dockerfile.</h1>
+<p>Nimbopacks compiles your source in a sandbox, assembles an OCI image from only the packages it needs at runtime, writes an SPDX SBOM for it, and fails your pipeline on CVEs in the system packages and in your own dependencies. One YAML file, one CLI.</p>
 <p class="actions"><a class="button main" href="quick-start.html">Build your first image</a> <a class="button" href="examples.html">See the examples</a></p>
-<ul class="proof"><li>SBOM per build</li><li>Non-root by default</li><li>Apache-2.0</li></ul>
+<ul class="proof"><li>No Docker daemon on Linux</li><li>Non-root by default</li><li>SPDX SBOM</li><li>Apache-2.0</li></ul>
 </div>
 <div>
 <div class="artifact">
@@ -27,21 +27,57 @@
 </section>
 
 <section class="band"><div class="stack">
-<div class="split">
-<div class="stack">
-<h2>One file decides the build</h2>
-<p>Describe your application in <code>nimpack.yaml</code>, or let <code>nimbopacks init --detect</code> write it from your project. Builds read only this file, so what you review is what gets built.</p>
-<p>Nimbopacks then compiles your code in a sandbox with <a href="https://github.com/chainguard-dev/melange">melange</a> and assembles the image with <a href="https://github.com/chainguard-dev/apko">apko</a>, from <a href="https://github.com/wolfi-dev">Wolfi</a> packages.</p>
-<p><a href="configuration.html">Every key in nimpack.yaml</a></p>
+<h2>What you get from every build</h2>
+<div class="ways">
+<div><h3>Less to patch</h3><p>Compilers and SDKs stay in the build environment. The Go sample ships 3 packages in 2.7 MB.</p></div>
+<div><h3>An exact inventory</h3><p>apko writes the SPDX SBOM from the packages it installs, one for each architecture. When a CVE lands, you search a file.</p></div>
+<div><h3>One CVE gate for system and application</h3><p>grype scans the SBOM and the image. A vulnerable OpenSSL and a vulnerable JAR fail the same check, and the report names the fixed version when there is one.</p></div>
+<div><h3>Contained builds</h3><p>Build commands run in a bubblewrap sandbox, without access to your home directory and without a Docker daemon.</p></div>
+<div><h3>Current packages</h3><p>Each build resolves the newest Wolfi packages, unless you pin one. To take a system fix, build again: there is no base image tag to bump.</p></div>
+<div><h3>Two architectures</h3><p>One file builds x86_64 and arm64 into one image index, on one machine or on a native runner for each.</p></div>
 </div>
-{{file "site/examples/nimpack/small.yaml"}}
-</div>
-{{diagram "how-it-works" "Your source code or a template gives nimpack.yaml. nimbopacks build reads it: a language pack plans the build, melange compiles in a sandbox, and apko assembles the image, both using Wolfi packages. apko writes the OCI image and an SBOM, and grype scans both for known vulnerabilities."}}
 </div></section>
 
 <section class="band"><div class="stack">
-<h2>Six stacks, measured</h2>
-<p>One sample of each kind, built with nimbopacks {{.Release}}. An image holds your application and the packages it needs, so its size depends mostly on the runtime.</p>
+<div class="split">
+<div class="stack">
+<h2>One declarative file</h2>
+<p><code>nimpack.yaml</code> is the complete input to a build. <code>nimbopacks init --detect</code> generates it from your project; from then on it is reviewed, versioned and validated like code.</p>
+<p>It is validated before every build and scan, and its paths cannot leave the project.</p>
+<p><a href="configuration.html">nimpack.yaml reference</a></p>
+</div>
+{{file "site/examples/nimpack/small.yaml"}}
+</div>
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>How a build works</h2>
+{{diagram "how-it-works" "Your source code or a template gives nimpack.yaml. nimbopacks build reads it: a language pack plans the build, melange compiles in a sandbox, and apko assembles the image, both using Wolfi packages. apko writes the OCI image and an SBOM, and grype scans both for known vulnerabilities."}}
+<dl class="limits">
+<div><dt>1. Plan</dt><dd>A language pack translates <code>nimpack.yaml</code> into a melange package definition and an apko image definition.</dd></div>
+<div><dt>2. Compile</dt><dd><a href="https://github.com/chainguard-dev/melange">melange</a> runs your build commands in a clean <a href="https://github.com/wolfi-dev">Wolfi</a> environment and packages the result as a signed APK.</dd></div>
+<div><dt>3. Assemble</dt><dd><a href="https://github.com/chainguard-dev/apko">apko</a> resolves the runtime packages and writes the OCI image and its SBOMs. It runs none of your commands, so nothing else can enter the image here.</dd></div>
+<div><dt>4. Gate</dt><dd><a href="https://github.com/anchore/grype">grype</a> scans the SBOM and the image, nimbopacks merges the findings, and <code>--check</code> turns them into an exit code.</dd></div>
+</dl>
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>Compared with a multi-stage Dockerfile</h2>
+<div class="table"><table>
+<thead><tr><th></th><th>Dockerfile</th><th>Nimbopacks</th></tr></thead>
+<tbody>
+<tr><th>You maintain</th><td>Base images, build stages, copy steps and cleanup</td><td>The application’s entry point and runtime packages</td></tr>
+<tr><th>Final image</th><td>Everything in the base image, plus what you copy</td><td>Your package, the packages you list, and their dependencies</td></tr>
+<tr><th>User</th><td>root, unless the base image or you set another</td><td>65532, unless you set another</td></tr>
+<tr><th>SBOM</th><td>A BuildKit option or a separate tool</td><td>Written by every build</td></tr>
+<tr><th>CVE gate</th><td>A separate tool to install and configure</td><td><code>nimbopacks update --check</code></td></tr>
+<tr><th>Builder</th><td>Docker, BuildKit or a compatible builder</td><td>One CLI and a sandbox, on Linux</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band"><div class="stack">
+<h2>Measured on six stacks</h2>
+<p>Sample applications from the repository, built with nimbopacks {{.Release}}. The language runtime accounts for most of each image.</p>
 <div class="table"><table>
 <thead><tr><th>Sample</th><th class="num">Image archive</th><th class="num">Packages</th></tr></thead>
 <tbody>
@@ -52,17 +88,17 @@
 <tr><th><a href="{{repo "samples/dotnet/webapi"}}">.NET, Web API</a></th><td class="num">74.3 MB</td><td class="num">30</td></tr>
 <tr><th><a href="{{repo "samples/java/maven"}}">Java, Spring Boot</a></th><td class="num">99.2 MB</td><td class="num">51</td></tr>
 </tbody></table></div>
-<p>The CVE gate covers system packages and application libraries in one pass. At the default threshold it stops five of these six images and names each package to fix. <a href="scanning.html#measured">See the scan results</a></p>
+<p>At the default threshold, the CVE gate stops five of these six images and names every package behind the decision. <a href="scanning.html#measured">Scan results for each stack</a></p>
 <p class="caption">x86_64, 2 January 2027. Wolfi packages roll forward daily. <a href="examples.html#templates">There are {{len templates}} templates</a>, each with a working sample.</p>
 </div></section>
 
 <section class="band"><div class="stack">
 <h2>Runs in your pipeline</h2>
-<p>One step needs the build sandbox. Assembling, scanning and pushing run with normal rights, and nothing is pushed if the scan fails.</p>
+<p>The pipeline splits by privilege. Compiling needs the sandbox; assembling, scanning and pushing run unprivileged. A failed gate ends the run before anything reaches the registry.</p>
 <div class="ways">
 <div><h3>GitHub Actions</h3><p>Runs on hosted Ubuntu runners. Findings show up in the Security tab.</p><p><a href="ci.html#github-actions">Workflow for GitHub Actions</a></p></div>
 <div><h3>GitLab CI/CD</h3><p>Three jobs: build, scan, push. Only the first needs a privileged runner.</p><p><a href="ci.html#gitlab">Pipeline for GitLab</a></p></div>
-<div><h3>Tekton</h3><p>One Task. Only its push step can read the registry login.</p><p><a href="ci.html#tekton">Task for Tekton</a></p></div>
+<div><h3>Tekton</h3><p>One Task on the published nimbopacks image. Only its push step can read the registry login.</p><p><a href="ci.html#tekton">Task for Tekton</a></p></div>
 </div>
 </div></section>
 

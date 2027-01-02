@@ -1,6 +1,6 @@
-<p class="lead"><code>nimpack.yaml</code> sits in the root of your project and decides everything about a build. Detection writes it once; after that, only you change it.</p>
+<p class="lead"><code>nimpack.yaml</code> is the complete, declarative input to a build: what to compile, what goes into the image, and how it runs. Detection writes it once; from then on, every change is a diff you can review.</p>
 {{file "site/examples/nimpack/small.yaml"}}
-<p>It is checked before every build and scan. Files over 1 MiB are refused.</p>
+<p>Nimbopacks validates it before every build and scan, and refuses files over 1 MiB.</p>
 
 <h2 id="project">project</h2>
 <div class="table"><table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody>

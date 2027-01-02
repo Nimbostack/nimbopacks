@@ -1,14 +1,14 @@
-<p class="lead">Nimbopacks is one command-line program, so it runs wherever your pipeline can run a shell. Only one step needs special rights. These pipelines keep that step apart, and stop before the push if the scan fails.</p>
+<p class="lead">Nimbopacks splits a build at its privilege boundary. One stage compiles your code in a sandbox. The next ones assemble the image, gate on CVEs and push, without extra rights, and only the push holds registry credentials.</p>
 
 {{diagram "ci-pipeline" "The build step runs nimbopacks build with --stage packages and needs the sandbox. Its stage directory goes to steps that need no sandbox: assemble the image, scan it with update --check, and push it. A finding at or above the threshold stops the pipeline with exit code 1 and nothing is pushed."}}
 
 <p>Baseline the image before you enforce the gate: scan it once, then <a href="scanning.html#fix">resolve or triage the findings</a>.</p>
 
-<h2 id="sandbox">What your runner has to allow</h2>
-<p>The <code>--stage packages</code> step runs your build commands in a bubblewrap sandbox. Creating that sandbox needs user namespaces:</p>
+<h2 id="sandbox">Runner requirements</h2>
+<p>The <code>--stage packages</code> step runs your build commands in a bubblewrap sandbox, which is built on Linux user namespaces:</p>
 <ul>
 <li><strong>On a virtual machine,</strong> such as a GitHub-hosted runner, install bubblewrap. On Ubuntu 24.04, also change one kernel setting. Those two need <code>sudo</code>; the build does not.</li>
-<li><strong>In a container,</strong> as in GitLab and Tekton, that step has to be privileged, whichever image it runs in: the container itself may not create the sandbox otherwise. Assembling, scanning and pushing need no such rights.</li>
+<li><strong>In a container,</strong> as in GitLab and Tekton, that step has to be privileged, whichever image it runs in: container runtimes block nested namespaces by default. Assembling, scanning and pushing run unprivileged.</li>
 </ul>
 <p>Projects that use <code>source.git</code> fetch the source again when they assemble and push, in the same kind of sandbox. Run their whole pipeline on a virtual machine, as the GitHub Actions example does. The GitLab and Tekton examples are for source in your own repository.</p>
 <p class="note stop"><strong>A privileged container can take over its host.</strong> Run it only on machines that are thrown away after the job, or that build nothing but code you trust.</p>
@@ -38,7 +38,7 @@
 <p class="caption">Verified with Tekton v1.20.0 on Kubernetes 1.34, including the push to a private registry.</p>
 
 <h2 id="other">Other systems</h2>
-<p>There is no plugin to install. Any system that runs shell commands on Linux can use these four, in this order:</p>
+<p>The CLI is the whole integration. On any system that runs shell commands on Linux, run these four in order:</p>
 {{code "bash" `nimbopacks build --stage packages -o stage                                    # needs the sandbox
 nimbopacks build --stage image --from stage --tag "$IMAGE" -o output
 nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
@@ -51,6 +51,7 @@ nimbopacks build --stage image --from stage --tag "$IMAGE" --push             # 
   ghcr.io/nimbostack/nimbopacks:v0.3.0 build -o output`}}
 <ul>
 <li>It runs as user 65532, which needs write access to the directory you mount.</li>
+<li>Delete <code>output/</code> before you build the same checkout again, so the build does not read the earlier image as source.</li>
 <li>It has <code>bash</code> but no <code>sh</code>. Tekton can use it, because a step’s script names its own shell. GitLab’s Docker runner needs <code>sh</code> in the job’s image, so the GitLab example starts from a Go image instead.</li>
 <li>It has no <code>git</code>, so fetch the source in another step. <code>source.git</code> does not work in it either.</li>
 </ul>

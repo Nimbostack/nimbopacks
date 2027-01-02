@@ -150,7 +150,8 @@ td { color: var(--soft); }
 .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 1.4rem 3.5rem; align-items: center; }
 .ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--hair); border-radius: 13px; overflow: hidden; background: radial-gradient(40rem 12rem at 100% 0, rgb(139 92 246 / .12), transparent 65%), var(--surface); }
 .ways > div { display: grid; gap: .6rem; align-content: start; padding: 1.6rem 1.5rem; border-right: 1px solid var(--hair); font-size: .92rem; }
-.ways > div:last-child { border: 0; }
+.ways > div:nth-child(3n) { border-right: 0; }
+.ways > div:nth-child(n + 4) { border-top: 1px solid var(--hair); }
 .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; max-width: none; border: 1px solid var(--hair); border-radius: 13px; overflow: hidden; background: #1a1723; }
 .limits > div { padding: 1.1rem 1.4rem 1.2rem; background: var(--surface); }
 .limits dt { font-weight: 520; }
@@ -165,7 +166,8 @@ td { color: var(--soft); }
   .hero, .split, .ways, .limits { grid-template-columns: minmax(0, 1fr); }
   .hero { gap: 2.6rem; padding-top: 3.4rem; }
   .artifact { max-width: 34rem; }
-  .ways > div { border-right: 0; border-bottom: 1px solid var(--hair); }
+  .ways > div { border-right: 0; }
+  .ways > div + div { border-top: 1px solid var(--hair); }
   .doc { grid-template-columns: minmax(0, 1fr); padding-top: 2.6rem; }
   .toc { display: none; }
 }

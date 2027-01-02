@@ -1,4 +1,4 @@
-<p class="lead"><code>nimbopacks update</code> builds your image and looks for known vulnerabilities with <a href="https://github.com/anchore/grype">grype</a>. Add <code>--check</code> to make a pipeline fail on them.</p>
+<p class="lead"><code>nimbopacks update</code> scans the SBOM and the image with <a href="https://github.com/anchore/grype">grype</a>, merges the findings, and reports the fixed version where one exists. With <code>--check</code> it is a gate: the exit code decides whether your pipeline continues.</p>
 
 {{diagram "cve-gate" "update --check scans the SBOM and the image and compares each finding with --fail-on. With nothing at the threshold it exits 0. Otherwise it exits 1 and CI stops. Then rebuild to get a fix for a system package, update a dependency for an application library, or record the finding in .grype.yaml if it does not affect you."}}
 
@@ -20,9 +20,9 @@ nimbopacks update --check --format sarif -o results.sarif    # for GitHub code s
 </tbody></table></div>
 
 <h2 id="two-scans">Why both the SBOM and the image</h2>
-<p>Each finds what the other misses. The SBOM lists the system packages but not the libraries inside your application. The image shows those libraries, but grype misses glibc there. Nimbopacks scans both and merges the findings. <a href="{{repo "docs/adr/0007-scan-the-built-image.md"}}">ADR-0007</a> has the measurements.</p>
+<p>The SBOM covers every system package. The image scan adds the libraries inside your application: Go modules, JARs, npm packages and Python wheels. Each has a blind spot the other covers: the SBOM does not list those libraries, and grype misses glibc in an image. Nimbopacks merges both into one report. <a href="{{repo "docs/adr/0007-scan-the-built-image.md"}}">ADR-0007</a> has the measurements.</p>
 
-<h2 id="clean">What a clean result means</h2>
+<h2 id="clean">Scope of a clean result</h2>
 <p>Grype matched no package in the image to a known vulnerability. Three things are outside the scope of that result:</p>
 <ul>
 <li>C code linked statically into a program, which carries no package metadata.</li>

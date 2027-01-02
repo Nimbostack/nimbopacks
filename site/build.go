@@ -36,12 +36,12 @@ type page struct {
 func (p page) file() string { return p.Name + ".html" }
 
 var pages = []page{
-	{"index", "", "nimbopacks", "Turn source code into a minimal container image, with an SBOM and CVE scanning built in."},
+	{"index", "", "nimbopacks", "Build minimal OCI images from source without a Dockerfile: sandboxed builds, an SPDX SBOM and a CVE gate in one CLI."},
 	{"quick-start", "Quick start", "Quick start", "Install nimbopacks, build an image from your project, run it and scan it."},
 	{"examples", "Examples", "Examples", "Working nimpack.yaml files for .NET, Go, Java, Node.js, Python and static sites."},
 	{"ci", "CI", "Nimbopacks in CI", "Build, scan and push container images from GitHub Actions, GitLab CI/CD and Tekton."},
 	{"scanning", "CVE scanning", "CVE scanning", "Scan images for known vulnerabilities and stop a pipeline on the ones that matter."},
-	{"security", "Security", "Security", "What nimbopacks protects when it builds code you do not trust, and what it does not."},
+	{"security", "Security", "Security", "The security boundary of a nimbopacks build: what it enforces, and what stays your responsibility."},
 	{"configuration", "nimpack.yaml", "nimpack.yaml reference", "Every key in nimpack.yaml, with its default and its limits."},
 	{"cli", "CLI", "Command reference", "Every nimbopacks command, flag, environment variable and exit code."},
 	{"404", "", "Page not found", "This page does not exist."},
