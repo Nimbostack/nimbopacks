@@ -16,7 +16,6 @@ import (
 func TestTools_DoNotReceiveSecrets(t *testing.T) {
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
 	script := "#!/bin/sh\n{ echo \"== $(basename \"$0\") $1\"; env; } >> '" + log + "'\n" +
-		"[ \"$1\" != publish ] || exit 1\n" + // the push is as far as this test goes
 		"[ \"$(basename \"$0\") $1\" != 'apko build' ] || { echo '{}' > index.json; tar cf \"$4\" index.json; echo '{}' > \"$6/sbom-x86_64.spdx.json\"; }\n"
 	for _, name := range []string{"melange", "apko", "bwrap"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
@@ -38,9 +37,9 @@ func TestTools_DoNotReceiveSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.AssembleImage(t.Context(), plan, built, backend.ImageOpts{Tag: "r.example/a:1", Push: true, OutputDir: t.TempDir()})
-	if err == nil || !strings.Contains(err.Error(), "apko publish") {
-		t.Fatalf("want the scripted publish failure, got %v", err)
+	_, err = b.AssembleImage(t.Context(), plan, built, backend.ImageOpts{Tag: "r.example/a:1", OutputDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	data, err := os.ReadFile(log)
@@ -54,11 +53,11 @@ func TestTools_DoNotReceiveSecrets(t *testing.T) {
 		if strings.Contains(env, "source-secret") {
 			t.Errorf("%s received the source token", name)
 		}
-		if got, want := strings.Contains(env, "registry-secret"), name == "apko publish"; got != want {
-			t.Errorf("%s: received the registry secret = %v, want %v", name, got, want)
+		if strings.Contains(env, "registry-secret") {
+			t.Errorf("%s received the registry secret", name)
 		}
 	}
-	for _, name := range []string{"melange keygen", "melange build", "apko build", "apko publish"} {
+	for _, name := range []string{"melange keygen", "melange build", "apko build"} {
 		if !seen[name] {
 			t.Errorf("%s did not run; saw %v", name, seen)
 		}

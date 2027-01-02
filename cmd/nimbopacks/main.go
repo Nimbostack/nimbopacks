@@ -26,9 +26,12 @@ import (
 	"github.com/Nimbostack/nimbopacks/internal/cache"
 	"github.com/Nimbostack/nimbopacks/internal/pack/registry"
 	"github.com/Nimbostack/nimbopacks/internal/pipeline"
+	"github.com/Nimbostack/nimbopacks/internal/push"
 	"github.com/Nimbostack/nimbopacks/internal/source"
 	"github.com/Nimbostack/nimbopacks/internal/toolchain"
+	"github.com/Nimbostack/nimbopacks/internal/types"
 	"github.com/Nimbostack/nimbopacks/internal/update"
+	tlsutil "github.com/Nimbostack/nimbopacks/internal/utils"
 	"github.com/Nimbostack/nimbopacks/pkg/backend"
 	"github.com/Nimbostack/nimbopacks/pkg/templates"
 	"github.com/spf13/cobra"
@@ -93,6 +96,7 @@ func rootCmd() *cobra.Command {
 		initCmd(),
 		detectCmd(),
 		buildCmd(),
+		pushCmd(),
 		updateCmd(),
 		toolchainCmd(),
 		cacheCmd(),
@@ -440,6 +444,57 @@ Several architectures:
 	cmd.Flags().StringVar(&fetchSandbox, "fetch-sandbox", "", "Sandbox for fetching source.git: bubblewrap (the default) or none, which runs git directly on this machine")
 	cmd.Flags().StringVar(&stageName, "stage", "", "Run half of a build: packages (write one architecture's packages to --output) or image (assemble --from directories)")
 	cmd.Flags().StringArrayVar(&from, "from", nil, "Stage directory written by --stage packages; repeat for each architecture")
+	return cmd
+}
+
+// --- push ---
+
+func pushCmd() *cobra.Command {
+	var image, tag, caCertPath string
+	cmd := &cobra.Command{
+		Use:   "push --image <image.tar> --tag <ref>",
+		Short: "Push an image that was already built",
+		Long: `Pushes the image.tar written by 'nimbopacks build', without building or
+assembling anything. The registry receives exactly the image in the file, so
+what you scanned is what you push:
+
+  nimbopacks build -o output
+  nimbopacks update --check --image output/image.tar --sbom output/sbom-x86_64.spdx.json
+  nimbopacks push --image output/image.tar --tag ghcr.io/myorg/myapp:v1.2.3
+
+The file is checked first, and nothing is sent if it is damaged. It uses your
+'docker login' credentials and needs neither nimpack.yaml nor the toolchain.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if caCertPath == "" {
+				caCertPath = os.Getenv("NIMBOPACKS_CA_CERT")
+			}
+			var ca types.TLSConfig
+			if caCertPath != "" {
+				ca.OperatorCACertPaths = []string{caCertPath}
+			}
+			tlsConfig, err := tlsutil.NewTLSConfig(".", ca)
+			if err != nil {
+				return fmt.Errorf("preparing CA certs: %w", err)
+			}
+			ctx, stop := untilSignal(cmd.Context())
+			defer stop()
+			digest, err := push.Archive(ctx, image, tag, tlsConfig)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("  ✓ Pushed: %s\n  ✓ Digest: %s\n", tag, digest)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&image, "image", "", "Image tarball written by nimbopacks build (required)")
+	cmd.Flags().StringVarP(&tag, "tag", "t", "", "Where to push: <registry>/<repository>:<tag> (required)")
+	cmd.Flags().StringVar(&caCertPath, "ca-cert", "", "Path to custom CA certificate (PEM). Also: NIMBOPACKS_CA_CERT env var")
+	for _, name := range []string{"image", "tag"} {
+		if err := cmd.MarkFlagRequired(name); err != nil {
+			panic(err)
+		}
+	}
 	return cmd
 }
 

@@ -1194,15 +1194,15 @@ step's own variables, but bubblewrap is process 1 inside the sandbox and keeps t
 2027-01-01 with melange v0.64.1: a build command read two canary variables from `/proc/1/environ` and wrote
 them into the image. A build also has network access, so it could have sent them anywhere.
 
-**Mitigation.** `internal/toolenv` gives melange, apko and grype an allowlist without credentials. Only
-`apko publish` gets the rest, for registry credential helpers, and even it does not get `NIMBOPACKS_*`.
+**Mitigation.** `internal/toolenv` gives melange, apko and grype an allowlist without credentials. None
+of them gets the registry credentials: nimbopacks pushes the image itself (ADR-0008).
 Unit tests check what each tool receives, using scripts in place of the tools. `check-env.sh` repeats the
 attack on a build in CI with the real melange.
 
 **Residual.** S3/E4: a password inside a proxy URL is still readable, because builds need the proxy. Use a
-proxy that needs no password for untrusted builds. `apko publish` handles packages the build produced while
-it holds credentials; pushing from a separate job (ADR-0006 C2) keeps them off the machine that ran the
-build. `--runner docker` was not tested. `HTTP_AUTH`, which melange and apko read for private APK
+proxy that needs no password for untrusted builds. `build --push` holds the
+registry credentials on the machine that ran the build; `nimbopacks push` from a separate job keeps them
+off it. Registry credential helpers inherit the environment of nimbopacks, including its source token. `--runner docker` was not tested. `HTTP_AUTH`, which melange and apko read for private APK
 repositories, is no longer passed, because the build could read it; such repositories need another way in.
 
 ---
@@ -1775,13 +1775,13 @@ this itself.
 | **Exploitability** | **E3 Moderate** (needs a pipeline that runs `--push` on untrusted configs) |
 
 **Mitigation (B6, B7).** `--push` requires `--tag`, so the destination always comes from
-the invocation. The push uses `apko publish`. apko is pinned and verified (TCH-1) and
-reads the Docker config keychain, as `docker push` did. The pushed digest must equal the
-digest of the tarball whose SBOMs were scanned (measured equal 2026-12-27).
+the invocation. Nimbopacks pushes the tarball itself, with the Docker
+config keychain. It checks every digest in the tarball, and that the scanned image is the one
+being pushed, before it sends anything (ADR-0008).
 **Residual:** credentials stay ambient. Every registry the user is logged into can be
-reached by the apko process, though only the `--tag` target is written. On a digest
-mismatch, the tag moves before the build fails (S3/E1). The repository still decides
-*what* is pushed. That is by design (§4.0).
+reached by the nimbopacks process, though only the `--tag` target is written.
+The archive is not signed, so whoever can replace it between the scan and the push decides what is
+pushed. The repository still decides *what* is built. That is by design (§4.0).
 
 ---
 

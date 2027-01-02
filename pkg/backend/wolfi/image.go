@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"strings"
 )
 
 // maxIndexBytes caps index.json; a two-arch index is under 1 KiB.
@@ -43,16 +41,4 @@ func tarballDigest(path string) (string, error) {
 		}
 		return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 	}
-}
-
-var publishedRe = regexp.MustCompile(`^\S+@(sha256:[0-9a-f]{64})$`)
-
-// publishedDigest extracts the digest from apko publish's stdout, which is the
-// single line <ref>@sha256:<hex>.
-func publishedDigest(stdout string) (string, error) {
-	m := publishedRe.FindStringSubmatch(strings.TrimSpace(stdout))
-	if m == nil {
-		return "", fmt.Errorf("the image was pushed, but apko publish did not report one digest (output: %q), so it could not be checked", stdout)
-	}
-	return m[1], nil
 }

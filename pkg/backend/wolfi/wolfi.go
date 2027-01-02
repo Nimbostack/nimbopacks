@@ -2,7 +2,6 @@
 package wolfi
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Nimbostack/nimbopacks/internal/cache"
+	"github.com/Nimbostack/nimbopacks/internal/push"
 	"github.com/Nimbostack/nimbopacks/internal/toolenv"
 	"github.com/Nimbostack/nimbopacks/internal/types"
 	tlsutil "github.com/Nimbostack/nimbopacks/internal/utils"
@@ -241,8 +241,7 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 
 	fmt.Println("  → Building image with apko...")
 
-	// apko's own requests must trust the custom CAs too: it now talks to the
-	// registry itself, where the Docker daemon used to.
+	// apko's own requests must trust the custom CAs too.
 	var caEnv []string
 	hostBundle := filepath.Join(workDir, "apko-ca.pem")
 	ok, err := tlsutil.WriteHostBundle(hostBundle, opts.ProjectDir, opts.TLS)
@@ -299,23 +298,14 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 
 	if opts.Push {
 		fmt.Printf("  → Pushing %s\n", tag)
-		// SBOMs go to a scratch dir: the ones in outputDir belong to the tarball.
-		sbomDir, err := os.MkdirTemp(workDir, "publish-sbom-")
+		tlsConfig, err := tlsutil.NewTLSConfig(opts.ProjectDir, opts.TLS)
 		if err != nil {
-			return result, err
+			return result, fmt.Errorf("preparing CA certs: %w", err)
 		}
-		var out bytes.Buffer
-		args := append([]string{"publish", apkoPath, tag, "--sbom-path", sbomDir}, common...)
-		if err := runTool(ctx, toolenv.Push(caEnv...), &out, "apko", args...); err != nil {
-			return result, fmt.Errorf("apko publish: %w", err)
-		}
-		pushed, err := publishedDigest(out.String())
-		if err != nil {
-			return result, err
-		}
-		if pushed != digest {
-			return result, fmt.Errorf("pushed %s as %s, but the image built and recorded in the SBOMs is %s. "+
-				"The tag already points at the pushed image: move it back to its previous digest before anyone pulls it", tag, pushed, digest)
+		// The tarball itself is sent. Assembling the image again could give a
+		// different one than the SBOMs describe (ADR-0008).
+		if _, err := pushArchive(ctx, tarball, tag, tlsConfig); err != nil {
+			return result, fmt.Errorf("pushing the image: %w", err)
 		}
 	}
 
@@ -337,6 +327,9 @@ func (b *Backend) CheckUpdates(_ context.Context, packages []string, _ *types.Up
 }
 
 // --- Helpers ---
+
+// pushArchive is push.Archive; tests replace it.
+var pushArchive = push.Archive
 
 // lookPath is exec.LookPath; tests replace it to simulate a host without bwrap.
 var lookPath = exec.LookPath

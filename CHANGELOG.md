@@ -3,6 +3,15 @@
 Notable changes, newest first. This project follows [semantic versioning](https://semver.org/);
 while the major version is 0, a change to the configuration surface is a minor bump.
 
+## Unreleased
+
+- **New: `nimbopacks push --image <image.tar> --tag <ref>`** pushes an image that was already built, so what you
+  scanned is what you push. Before, a separate push step assembled the image again and could get newer packages.
+  `build --push` now sends the archive it built too, and a failed push leaves the tag where it was. (ADR-0008)
+- **Changed: `CGO_ENABLED` and `GOFLAGS` under `build.options` now work for Go.** The Go templates have always
+  set `CGO_ENABLED: "0"`, but it was ignored and cgo was on. **If your Go application needs cgo** (for example
+  `mattn/go-sqlite3`), set `CGO_ENABLED: "1"`, or it can build and then fail when it runs.
+
 ## 0.3.0 — 2027-01-02
 
 ### Upgrading from 0.2
