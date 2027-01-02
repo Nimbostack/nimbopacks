@@ -90,9 +90,9 @@ path in `nimpack.yaml`.
 ```bash
 docker load -i /tmp/custom-ca-certs-sample/image.tar
 docker create --name ca-check custom-ca-certs-sample:latest-amd64
-docker cp ca-check:/etc/ssl/certs/nimbopacks-custom-ca.pem /tmp/ca-check.pem
+docker cp ca-check:/etc/ssl/certs/nimbopacks-custom-ca.pem /tmp/ca-check.pem &&
+  openssl x509 -in /tmp/ca-check.pem -noout -subject
 docker rm ca-check
-openssl x509 -in /tmp/ca-check.pem -noout -subject
 ```
 
 On an arm64 machine the name ends in `-arm64`.

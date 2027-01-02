@@ -47,10 +47,10 @@ curl http://localhost:8080/healthz
 
 On an arm64 machine the name ends in `-arm64`.
 
-To run the worker out of the same image, override the command:
+To run the worker out of the same image, override the argument (the entrypoint is already `dotnet`):
 
 ```bash
-docker run --rm dotnet-solution-sample:latest-amd64 dotnet /app/worker/MyApp.Worker.dll
+docker run --rm dotnet-solution-sample:latest-amd64 /app/worker/MyApp.Worker.dll
 ```
 
 ## Adding more projects

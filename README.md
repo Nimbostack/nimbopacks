@@ -45,8 +45,8 @@ cd my-app
 nimbopacks init --detect
 
 # 3. Build, load and run
-nimbopacks build --tag my-app:dev -o /tmp/my-app
-docker load -i /tmp/my-app/image.tar                 # adds the architecture to the name
+nimbopacks build --tag my-app:dev -o ../my-app-image
+docker load -i ../my-app-image/image.tar             # adds the architecture to the name
 docker run --rm -p 8080:8080 my-app:dev-amd64        # my-app:dev-arm64 on an arm64 machine
 
 # 4. Scan for CVEs
@@ -178,8 +178,8 @@ nimbopacks update --check                       # fail on high and critical
 nimbopacks update --check --fail-on critical    # fail on critical only
 nimbopacks update --check --format sarif -o results.sarif    # for GitHub Code Scanning
 
-# Scan an existing build. Pass both; repeat --sbom for each architecture.
-nimbopacks update --check --image /tmp/my-app/image.tar --sbom /tmp/my-app/sbom-x86_64.spdx.json
+# Scan an existing build. Pass both; repeat --sbom for each architecture (sbom-aarch64.spdx.json on arm64).
+nimbopacks update --check --image ../my-app-image/image.tar --sbom ../my-app-image/sbom-x86_64.spdx.json
 ```
 
 | Exit code | Meaning |
