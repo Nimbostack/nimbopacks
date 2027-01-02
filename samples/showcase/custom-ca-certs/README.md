@@ -77,7 +77,7 @@ verification; trust the CA instead.
 ## 1. Build the image
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/custom-ca-certs-sample
 ```
 
 The included `certs/example-ca.pem` is a throwaway self-signed CA
@@ -88,9 +88,12 @@ path in `nimpack.yaml`.
 ## 2. Verify the CA was baked into the image
 
 ```bash
-docker run --rm --entrypoint sh custom-ca-certs-sample -c \
+docker load -i /tmp/custom-ca-certs-sample/image.tar
+docker run --rm --entrypoint sh custom-ca-certs-sample:latest-amd64 -c \
   'grep -l "Nimbopacks Example CA" /etc/ssl/certs/* 2>/dev/null | head -3'
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 You should see the CA bundle (and/or hash-named symlinks) listing the
 example CA. With `inject_into_image: false`, the same command returns

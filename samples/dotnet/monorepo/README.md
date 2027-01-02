@@ -13,7 +13,7 @@ runs its own `dotnet publish` and lands in `/app/<name>` inside the image.
 ## Layout
 
 ```
-dotnet/solution/
+dotnet/monorepo/
 ├── MyApp.sln
 ├── nimpack.yaml
 └── src/
@@ -31,7 +31,7 @@ dotnet/solution/
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/dotnet-solution-sample
 ```
 
 ## Run
@@ -39,15 +39,18 @@ nimbopacks build
 The default entrypoint runs the API:
 
 ```bash
-docker run --rm -p 8080:8080 dotnet-solution-sample
+docker load -i /tmp/dotnet-solution-sample/image.tar
+docker run --rm -p 8080:8080 dotnet-solution-sample:latest-amd64
 curl http://localhost:8080
 curl http://localhost:8080/healthz
 ```
 
+On an arm64 machine the name ends in `-arm64`.
+
 To run the worker out of the same image, override the command:
 
 ```bash
-docker run --rm dotnet-solution-sample dotnet /app/worker/MyApp.Worker.dll
+docker run --rm dotnet-solution-sample:latest-amd64 dotnet /app/worker/MyApp.Worker.dll
 ```
 
 ## Adding more projects

@@ -12,14 +12,17 @@ standard `["-jar", "/app/app.jar"]`.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/java-micronaut-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 java-micronaut-sample
+docker load -i /tmp/java-micronaut-sample/image.tar
+docker run --rm -p 8080:8080 java-micronaut-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 

@@ -7,14 +7,17 @@ Listens on port 8080.
 ## Build
 
 ```bash
-nimbopacks build
+nimbopacks build -o /tmp/dotnet-blazor-sample
 ```
 
 ## Run
 
 ```bash
-docker run --rm -p 8080:8080 dotnet-blazor-sample
+docker load -i /tmp/dotnet-blazor-sample/image.tar
+docker run --rm -p 8080:8080 dotnet-blazor-sample:latest-amd64
 ```
+
+On an arm64 machine the name ends in `-arm64`.
 
 ## View
 
