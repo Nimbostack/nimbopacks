@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/authn/github"
@@ -22,11 +23,12 @@ import (
 
 // Archive pushes the image in the tarball at path to tag and returns its
 // digest. Credentials come from `docker login`, and for ghcr.io also from
-// GITHUB_TOKEN. tlsConfig may be nil.
+// GITHUB_TOKEN. If want is not empty, an archive with another digest is
+// refused. tlsConfig may be nil.
 //
 // The tag moves last, after every blob and manifest it needs is stored, so a
 // push that fails leaves the tag where it was.
-func Archive(ctx context.Context, path, tag string, tlsConfig *tls.Config) (_ string, err error) {
+func Archive(ctx context.Context, path, tag, want string, tlsConfig *tls.Config) (_ string, err error) {
 	dst, err := name.NewTag(tag)
 	if err != nil {
 		return "", fmt.Errorf("invalid tag: %w", err)
@@ -36,6 +38,17 @@ func Archive(ctx context.Context, path, tag string, tlsConfig *tls.Config) (_ st
 		return "", err
 	}
 	defer func() { err = errors.Join(err, a.close()) }()
+
+	digest := sum(a.index).String()
+	if want != "" && want != digest {
+		return "", fmt.Errorf("%s holds the image %s, not %s", path, digest, want)
+	}
+
+	// Registry credential helpers inherit this process's environment. Pushing is
+	// the last step, so the token for fetching source.git is no longer needed.
+	if err := os.Unsetenv("NIMBOPACKS_SOURCE_TOKEN"); err != nil {
+		return "", err
+	}
 
 	transport := remote.DefaultTransport.(*http.Transport).Clone()
 	if tlsConfig != nil {
@@ -64,7 +77,7 @@ func Archive(ctx context.Context, path, tag string, tlsConfig *tls.Config) (_ st
 	if err := pusher.Push(ctx, dst, manifest{a.index, a.indexType}); err != nil {
 		return "", fmt.Errorf("pushing %s: %w", dst, err)
 	}
-	return sum(a.index).String(), nil
+	return digest, nil
 }
 
 // encryptedLogin refuses to send credentials over plain HTTP to another

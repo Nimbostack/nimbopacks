@@ -1,6 +1,6 @@
 # 0008. Push the archive that was built and scanned
 
-- **Status:** Proposed
+- **Status:** Accepted — 2027-01-02
 - **Date:** 2027-01-02
 - **Deciders:** Principal Architect (CLI, dependency); Security Engineer (credentials, REG-1)
 - **Affects:** new command `nimbopacks push`; `build --push`; new package `internal/push`; `pkg/backend/wolfi`;
@@ -22,8 +22,10 @@ apko cannot push an existing archive: `apko publish` always assembles.
 
 ## Decision
 
-**1. Add `nimbopacks push --image <image.tar> --tag <ref> [--ca-cert <pem>]`.** It reads no `nimpack.yaml` and
-runs no managed tool. `--tag` is required, for the reason in ADR-0006 B7.
+**1. Add `nimbopacks push --image <image.tar> --tag <ref> [--digest <sha256>]
+[--ca-cert <pem>]`.** It reads no `nimpack.yaml` and
+runs no managed tool. `--tag` is required, for the reason in ADR-0006 B7. `--digest` takes the digest
+that `build` prints and refuses any other image.
 
 **2. Send the bytes in the archive.** Manifests are uploaded as stored, never parsed and written again, so the
 registry's digest is `sha256(index.json)` of the archive.
@@ -31,8 +33,8 @@ registry's digest is `sha256(index.json)` of the archive.
 **3. Check the whole archive before sending anything.** Every manifest, config and layer must match its digest.
 `manifest.json`, which the CVE scan reads, must describe the same images as `index.json`, which the push
 sends. Only plain files that belong to the image are accepted: no duplicate names, links, extra files or extended
-tar headers. A sparse entry, for example, reads differently through a tar reader than it is stored. Otherwise an altered archive could be scanned as one image and pushed as
-another.
+tar headers. A sparse entry, for example, reads differently through a tar reader than it is stored. Otherwise an
+altered archive could be scanned as one image and pushed as another.
 
 **4. Move the tag last.** Blobs go first, then image manifests, then the index under the tag. A push that fails
 leaves the tag where it was.
@@ -51,20 +53,25 @@ this too. A registry without HTTPS still works without a login, or on the same m
 
 **Good:**
 
-- What was scanned is what is pushed.
+- The image in the file you scanned is the image that is pushed.
 - The push step needs no source, no stage directory and no toolchain, so less runs next to the registry login.
 - melange, apko and grype never receive the registry credentials. Only credential helpers do.
 
 **Bad:**
 
-- One direct dependency and its indirect ones, in code that handles credentials. The binary grows by about 11%.
+- One direct dependency and its indirect ones, in code that handles credentials. The binary grows by about 12%
+  and holds 13 modules instead of 4.
 - The archive is read twice, once to check it and once to send it.
-- Credential helpers now inherit the environment of nimbopacks itself, which includes `NIMBOPACKS_SOURCE_TOKEN`
-  when `build --push` fetches a private source. They are programs the operator installed and trusts with
-  registry passwords. A pipeline that separates build and push does not have this.
+- **A registry that needs a login and offers only HTTP no longer works** from another machine. There is no
+  override.
+- Credential helpers inherit the environment of nimbopacks. The source token is removed from it first.
 
-**Neutral:** the archive is not signed. Someone who can replace the whole file between scan and push can replace
-it with another valid image. Move it only through storage you trust, as with stage directories.
+**What this does not do:**
+
+- It cannot tell that the file was replaced by another valid image after the scan, unless `--digest` is given and
+  the digest travels apart from the file, for example as a pipeline output.
+- It does not require a scan. The pipeline has to put the scan first.
+- It uploads no SBOM and signs nothing, so whoever pulls the image can check neither.
 
 ## Alternatives considered
 
@@ -80,6 +87,7 @@ it with another valid image. Move it only through storage you trust, as with sta
 ## Verification
 
 - `internal/push`: every byte arrives unchanged in an in-memory registry; each kind of altered archive is
-  refused with no write sent; a refused manifest leaves the tag alone.
+  refused with no write sent; a refused manifest leaves the tag alone;
+  another digest than the one asked for is refused.
 - `TestAssembleImage_Push`: `build --push` assembles once and pushes that file.
 - `TestTools_DoNotReceiveSecrets`: no managed tool receives registry credentials.

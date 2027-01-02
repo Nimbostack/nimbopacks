@@ -236,8 +236,8 @@ func TestAssembleImage_Push(t *testing.T) {
 	orig := pushArchive
 	t.Cleanup(func() { pushArchive = orig })
 	var pushed []string
-	pushArchive = func(_ context.Context, path, tag string, _ *tls.Config) (string, error) {
-		pushed = append(pushed, path, tag)
+	pushArchive = func(_ context.Context, path, tag, digest string, _ *tls.Config) (string, error) {
+		pushed = append(pushed, path, tag, digest)
 		return "", nil
 	}
 
@@ -249,11 +249,13 @@ func TestAssembleImage_Push(t *testing.T) {
 	if len(*calls) != 1 {
 		t.Errorf("the image must be assembled once, got %v", *calls)
 	}
-	if want := []string{res.TarballPath, "r.example/app:1"}; !slices.Equal(pushed, want) {
+	if want := []string{res.TarballPath, "r.example/app:1", res.Digest}; !slices.Equal(pushed, want) {
 		t.Errorf("pushed %v, want %v", pushed, want)
 	}
 
-	pushArchive = func(context.Context, string, string, *tls.Config) (string, error) { return "", errors.New("denied") }
+	pushArchive = func(context.Context, string, string, string, *tls.Config) (string, error) {
+		return "", errors.New("denied")
+	}
 	if _, err := assemble(t, backend.ImageOpts{Tag: "r.example/app:1", Push: true}, "x86_64"); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Errorf("a failed push must fail the build, got %v", err)
 	}

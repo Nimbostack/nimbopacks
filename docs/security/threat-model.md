@@ -1202,7 +1202,7 @@ attack on a build in CI with the real melange.
 **Residual.** S3/E4: a password inside a proxy URL is still readable, because builds need the proxy. Use a
 proxy that needs no password for untrusted builds. `build --push` holds the
 registry credentials on the machine that ran the build; `nimbopacks push` from a separate job keeps them
-off it. Registry credential helpers inherit the environment of nimbopacks, including its source token. `--runner docker` was not tested. `HTTP_AUTH`, which melange and apko read for private APK
+off it. Registry credential helpers inherit the environment of nimbopacks, without its source token. `--runner docker` was not tested. `HTTP_AUTH`, which melange and apko read for private APK
 repositories, is no longer passed, because the build could read it; such repositories need another way in.
 
 ---
@@ -1781,7 +1781,7 @@ being pushed, before it sends anything (ADR-0008).
 **Residual:** credentials stay ambient. Every registry the user is logged into can be
 reached by the nimbopacks process, though only the `--tag` target is written.
 The archive is not signed, so whoever can replace it between the scan and the push decides what is
-pushed. The repository still decides *what* is built. That is by design (§4.0).
+pushed, unless `push --digest` is given the digest that the build printed. The repository still decides *what* is built. That is by design (§4.0).
 
 ---
 

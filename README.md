@@ -162,7 +162,8 @@ nimbopacks push --image ../my-app-image/image.tar --tag ghcr.io/myorg/myapp:v1.2
 On an arm64 machine the SBOM is `sbom-aarch64.spdx.json`; the build prints its name.
 
 `push` assembles nothing, so the registry gets exactly the image you scanned. It checks the file first and sends
-nothing if it is damaged. See [ADR-0008](docs/adr/0008-push-the-built-archive.md).
+nothing if it is damaged. If the file passes through storage others can write to, add `--digest` with the digest
+that `build` printed, and any other image is refused. See [ADR-0008](docs/adr/0008-push-the-built-archive.md).
 
 `--push` always needs `--tag`, so a `nimpack.yaml` can never choose where your image goes. Without `--tag`, a
 local build is tagged `<project-name>:latest`.

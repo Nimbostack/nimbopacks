@@ -450,7 +450,7 @@ Several architectures:
 // --- push ---
 
 func pushCmd() *cobra.Command {
-	var image, tag, caCertPath string
+	var image, tag, digest, caCertPath string
 	cmd := &cobra.Command{
 		Use:   "push --image <image.tar> --tag <ref>",
 		Short: "Push an image that was already built",
@@ -481,17 +481,18 @@ The file is checked first, and nothing is sent if it is damaged. It uses your
 			}
 			ctx, stop := untilSignal(cmd.Context())
 			defer stop()
-			digest, err := push.Archive(ctx, image, tag, tlsConfig)
+			pushed, err := push.Archive(ctx, image, tag, digest, tlsConfig)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("  ✓ Pushed: %s\n  ✓ Digest: %s\n", tag, digest)
+			fmt.Printf("  ✓ Pushed: %s\n  ✓ Digest: %s\n", tag, pushed)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&image, "image", "", "Image tarball written by nimbopacks build (required)")
 	cmd.Flags().StringVarP(&tag, "tag", "t", "", "Where to push: <registry>/<repository>:<tag> (required)")
 	cmd.Flags().StringVar(&caCertPath, "ca-cert", "", "Path to custom CA certificate (PEM). Also: NIMBOPACKS_CA_CERT env var")
+	cmd.Flags().StringVar(&digest, "digest", "", "Refuse the image unless it has this digest, as printed by nimbopacks build")
 	for _, name := range []string{"image", "tag"} {
 		if err := cmd.MarkFlagRequired(name); err != nil {
 			panic(err)

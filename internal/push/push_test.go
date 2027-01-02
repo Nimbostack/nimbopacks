@@ -125,7 +125,7 @@ func get(t *testing.T, url string) ([]byte, http.Header) {
 func TestArchive_PushesTheSameBytes(t *testing.T) {
 	host, writes := testRegistry(t, nil)
 	files := testArchive()
-	digest, err := Archive(t.Context(), writeArchive(t, files), host+"/team/app:1", nil)
+	digest, err := Archive(t.Context(), writeArchive(t, files), host+"/team/app:1", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestArchive_RefusesBadArchives(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			host, writes := testRegistry(t, nil)
-			_, err := Archive(t.Context(), writeArchive(t, tt.edit(testArchive())), host+"/app:1", nil)
+			_, err := Archive(t.Context(), writeArchive(t, tt.edit(testArchive())), host+"/app:1", "", nil)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want %q", err, tt.want)
 			}
@@ -243,7 +243,7 @@ func TestArchive_RefusesSparseEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, writes := testRegistry(t, nil)
-	if _, err := Archive(t.Context(), path, host+"/app:1", nil); err == nil || !strings.Contains(err.Error(), "extended tar header") {
+	if _, err := Archive(t.Context(), path, host+"/app:1", "", nil); err == nil || !strings.Contains(err.Error(), "extended tar header") {
 		t.Errorf("err = %v, want the sparse entry refused", err)
 	}
 	if len(*writes) > 0 {
@@ -273,7 +273,7 @@ func TestArchive_FailureLeavesTheTag(t *testing.T) {
 	host, writes := testRegistry(t, func(r *http.Request) bool {
 		return r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/sha256:")
 	})
-	if _, err := Archive(t.Context(), writeArchive(t, testArchive()), host+"/app:1", nil); err == nil {
+	if _, err := Archive(t.Context(), writeArchive(t, testArchive()), host+"/app:1", "", nil); err == nil {
 		t.Fatal("want the registry's refusal")
 	}
 	for _, w := range *writes {
@@ -289,9 +289,25 @@ func TestArchive_BadInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, in := range [][2]string{{text, "r.example/app:1"}, {"does-not-exist.tar", "r.example/app:1"}, {writeArchive(t, testArchive()), "r.example/App:1"}, {writeArchive(t, testArchive()), ""}} {
-		if _, err := Archive(t.Context(), in[0], in[1], nil); err == nil {
+		if _, err := Archive(t.Context(), in[0], in[1], "", nil); err == nil {
 			t.Errorf("%v: want an error", in)
 		}
+	}
+}
+
+func TestArchive_WantedDigest(t *testing.T) {
+	host, writes := testRegistry(t, nil)
+	t.Setenv("NIMBOPACKS_SOURCE_TOKEN", "secret")
+	files := testArchive()
+	path := writeArchive(t, files)
+	if _, err := Archive(t.Context(), path, host+"/app:1", "sha256:"+strings.Repeat("0", 64), nil); err == nil || len(*writes) > 0 {
+		t.Errorf("another digest must be refused before anything is sent: err = %v, sent %v", err, *writes)
+	}
+	if _, err := Archive(t.Context(), path, host+"/app:1", sum(files[len(files)-1].data).String(), nil); err != nil {
+		t.Error(err)
+	}
+	if _, ok := os.LookupEnv("NIMBOPACKS_SOURCE_TOKEN"); ok {
+		t.Error("credential helpers would inherit the source token")
 	}
 }
 

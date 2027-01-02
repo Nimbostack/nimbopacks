@@ -304,7 +304,7 @@ func (b *Backend) AssembleImage(ctx context.Context, plan *types.BuildPlan, buil
 		}
 		// The tarball itself is sent. Assembling the image again could give a
 		// different one than the SBOMs describe (ADR-0008).
-		if _, err := pushArchive(ctx, tarball, tag, tlsConfig); err != nil {
+		if _, err := pushArchive(ctx, tarball, tag, digest, tlsConfig); err != nil {
 			return result, fmt.Errorf("pushing the image: %w", err)
 		}
 	}
